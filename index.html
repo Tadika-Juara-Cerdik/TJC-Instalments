@@ -99,6 +99,13 @@ details summary::marker{color:var(--muted)}
 .lo-p .pn{font-style:normal}.lo-p.off .pn{color:var(--muted);text-decoration:line-through}
 .lo-p select{width:auto;padding:3px 8px;font-size:13px}
 .lo-adj{margin:4px 0 2px 28px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px}@media (max-width:520px){.lo-adj{grid-template-columns:minmax(0,1fr)}}
+.grp-pick{background:var(--blue-soft,#eef3fb);border-radius:12px;padding:10px 12px;border:0}
+.grp-pick label.row{display:inline-flex;flex-direction:row;align-items:center;white-space:nowrap}
+.sub-ctl{gap:10px 16px;margin-bottom:12px}
+.sub-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:8px}
+.sub-tile{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--surface,#fff)}
+.sub-tile b{font-weight:800;font-size:20px;font-variant-numeric:tabular-nums}.sub-tile.zero{opacity:.5}.sub-tile.tot{border-color:var(--navy)}.sub-tile .chip{white-space:normal}
+.sub-grp{border-top:1px dashed var(--line);padding:8px 0}.sub-grp summary{cursor:pointer;display:flex;gap:8px;align-items:center;list-style:none;padding:4px 0}.sub-grp summary::-webkit-details-marker{display:none}.sub-grp summary::before{content:'▸';color:var(--muted)}.sub-grp[open] summary::before{content:'▾'}
 .rep-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:16px}
 @media (max-width:900px){.rep-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media (max-width:560px){.rep-grid{grid-template-columns:minmax(0,1fr)}}
 .rep{display:flex;flex-direction:column;gap:10px}.rep p{margin:0;flex:1}.rep .row{margin-top:auto}
@@ -273,6 +280,11 @@ function startWeight(cfg,c,ed){
   if(c.startHalf==='full')return 1;
   return cfg.halfRule&&ed>=16?.5:1;
 }
+function grpCands(cfg,c,g){return cfg.items.filter(it=>it.group===g&&(it.programs||[]).includes(c.program)&&+(it.amt||{})[c.age])}
+function grpPick(cfg,c,g){const cs=cfg.items.filter(it=>it.group===g&&(it.programs||[]).includes(c.program));if(!cs.length)return null;
+  const chosen=((c.grpPick||{})[c.program+'|'+g]);if(chosen&&cs.some(it=>it.id===chosen))return chosen;
+  const pn=(progOf(cfg,c.program).name||'').toLowerCase();const m=cs.filter(it=>pn.includes((it.name||'').toLowerCase())).sort((a,b)=>b.name.length-a.name.length);
+  return (m[0]||cs[0]).id}
 function compute(cfg,c){
   const y=cfg.year;let em=1,ed=1;
   if(c.enrolDate){const[yy,mm,dd]=c.enrolDate.split('-').map(Number);if(yy===y){em=mm;ed=dd}else if(yy>y){em=13}}
@@ -289,7 +301,7 @@ function compute(cfg,c){
     const frac=units/tm,lines=[],usedGrp=new Set();
     for(const it of cfg.items){
       if(!(it.programs||[]).includes(prog.id))continue;
-      if(it.group){if(usedGrp.has(it.group))continue;usedGrp.add(it.group)}
+      if(it.group&&grpPick(cfg,c,it.group)!==it.id)continue;
       if(it.opt==='annual'&&c.holiday!=='annual')continue;
       if(it.opt==='weekly'&&c.holiday!=='weekly')continue;
       if(it.freq==='once'&&!isFirst)continue;
@@ -309,7 +321,7 @@ function compute(cfg,c){
         it.parts.forEach((pt,k)=>{const q=+pt.qty||1,ch=partQty(c,it,k);const u=n=>n+' '+(pt.unit||'pc')+(n>1?'s':'');
           if(ch>0)inc.push(pt.name+(q>1?' ×'+ch:''));if(ch<q){less+=(q-ch)*(+pt.amt||0);out.push((q>1&&ch>0?u(q-ch)+' ':'')+pt.name)}});
         if(less)amt=r2(Math.max(0,amt-less));
-        partsTxt='Included: '+(inc.join(', ')||'none')+(out.length?' · Not needed: '+out.join(', ')+' (less '+rm(less)+')':'');}
+        partsTxt='Included: '+(inc.join(', ')||'none')+(out.length?' · Left out / waived: '+out.join(', ')+' (less '+rm(less)+')':'');}
       const ov=(c.override||{})[it.id];
       if(ov&&ov.amt!==''&&ov.amt!=null&&!isNaN(+ov.amt)&&isFirst){note=(ov.note?ov.note+' · ':'Adjusted · ')+'standard '+rm(amt);amt=r2(+ov.amt)}
       lines.push({label,amt,note:[note,partsTxt,extra].filter(Boolean).join(' · '),kind:'fee',disc:!!it.disc,item:it.id,up:!!it.first});
@@ -336,7 +348,7 @@ function compute(cfg,c){
 }
 function invRel(t){const inv=+t.invoice||t.months[0];return inv>t.months[t.months.length-1]?inv-12:inv}
 function lineKey(l){return l.item||(l.kind+':'+l.label)}
-function partQty(c,it,k){const pt=it.parts[k],q=+pt.qty||1,ex=(c.student||'New')==='Existing';if(ex&&pt.req)return q;const pq=((c.partsQty||{})[it.id]||{})[k];const def=ex&&pt.ex!==undefined?+pt.ex:q;return Math.max(0,Math.min(q,pq==null?def:+pq))}
+function partQty(c,it,k){const pt=it.parts[k],q=+pt.qty||1,ex=(c.student||'New')==='Existing';const pq=((c.partsQty||{})[it.id]||{})[k];const def=ex?(pt.req?q:(pt.ex!==undefined?+pt.ex:q)):q;return Math.max(0,Math.min(q,pq==null?def:+pq))}
 function instComp(t,s,k){
   const amt=+s.amounts[k]||0,up=k===0?Math.min(t.up||0,amt):0,rest=r2(t.total-(t.up||0)),part=r2(amt-up),ratio=rest?part/rest:0;
   const grp=l=>l.kind==='dep'?(l.amt<0?'Initial payment offset':'Initial payment'):(cfg.items.find(i=>i.id===l.item)||{}).freq==='once'?'Annual fees':l.label.replace(' – semester fee',' (semester)');
@@ -523,6 +535,8 @@ function F(path,label,type='text',cls='',opts){
   if(type==='textarea')return `<label class="f ${cls}">${label}<textarea data-b="${path}">${esc(v)}</textarea></label>`;
   return `<label class="f ${cls}">${label}<input type="${type}" data-b="${path}" value="${esc(v)}"></label>`;
 }
+function grpHead(g){const c=draft.calc,cs=cfg.items.filter(it=>it.group===g&&(it.programs||[]).includes(c.program));if(cs.length<2)return '';const pk=grpPick(cfg,c,g);
+  return `<div class="lo grp-pick"><div class="small muted" style="font-weight:700;margin-bottom:6px">Choose one · the other is automatically not needed</div><div class="row" style="gap:8px 18px;flex-wrap:wrap">${cs.map(it=>`<label class="row" style="gap:8px;font-weight:700;cursor:pointer"><input type="radio" name="grp_${g}" data-grp="${g}|${it.id}" ${pk===it.id?'checked':''} style="width:18px;height:18px;margin:0;flex:none"> ${esc(it.name)} <span class="muted" style="font-weight:400">${rm(+(it.amt||{})[c.age]||0)}/term</span></label>`).join('')}</div></div>`}
 function viewEditor(){
   const isPlan=draft.mode!=='calc',c=draft.calc;
   const items=cfg.items.filter(i=>(i.programs||[]).includes(c.program));
@@ -551,7 +565,7 @@ function viewEditor(){
   <div class="choices-col">${[['collect','Not paid yet','Collected with the 1st instalment, then offset against '+esc(cfg.terms[cfg.terms.length-1].name)+' fees'],['paid','Already paid','Left out of the instalments; still offset against '+esc(cfg.terms[cfg.terms.length-1].name)+' fees'],['none','Not applicable','No initial payment for this child']].map(([v,t,h])=>`<label class="radio"><input type="radio" name="dep" data-b="calc.deposit" value="${v}" ${(c.deposit||'collect')===v?'checked':''}><span><b>${t}</b><small>${h}</small></span></label>`).join('')}</div>
   ${c.deposit==='paid'?`<div class="fields" style="margin-top:10px">${F('calc.depositPaidOn','Paid on','date')}${F('calc.depositRef','Receipt no.')}</div>`:''}</div>
   <div class="panel" style="--dot:var(--red)"><h3>Items to leave out</h3><p class="small muted" style="margin:-6px 0 10px">Tick anything not needed or waived for this child.</p>
-  ${items.length?items.map(it=>{const ex=(c.excluded||{})[it.id];const pq=(c.partsQty||{})[it.id]||{};return `<div class="lo"><div class="spread"><label class="row" style="gap:10px;font-weight:700"><input type="checkbox" data-ex="${it.id}" ${ex?'checked':''}> ${esc(it.name)}</label>${ex?`<select data-exr="${it.id}" style="width:auto">${['Waived','Not needed'].map(o=>`<option ${ex===o?'selected':''}>${o}</option>`).join('')}</select>`:''}</div>${!ex&&(it.freq==='once'||(c.override||{})[it.id])?`<div class="lo-adj">${adjOpen.has(it.id)||((c.override||{})[it.id]||{}).amt?`<label class="f">Charge instead (RM)<input type="number" step="0.01" data-b="calc.override.${it.id}.amt" value="${esc(((c.override||{})[it.id]||{}).amt??'')}" placeholder="standard amount"></label><label class="f">Reason / items left out<input data-b="calc.override.${it.id}.note" value="${esc(((c.override||{})[it.id]||{}).note??'')}" placeholder="e.g. Prorated – joined in June"></label>`:`<button class="btn small ghost" data-adj="${it.id}" style="color:var(--blue);padding:2px 0">Change amount</button>`}</div>`:''}${it.parts&&it.parts.length&&!ex?`<div class="lo-parts">${it.parts.map((pt,k)=>{const q=+pt.qty||1,ch=partQty(c,it,k),lock=pt.req&&(c.student||'New')==='Existing';return `<div class="lo-p ${ch<q?'off':''}"><span>${lock?`<input type="checkbox" disabled aria-label="${esc(pt.name)} required">`:q>1?`<select data-pqo="${it.id}|${k}|${q}" aria-label="Leave out ${esc(pt.name)}">${Array.from({length:q+1},(_,n)=>n).map(n=>`<option value="${n}" ${n===q-ch?'selected':''}>${n?'Leave out '+n+' '+(pt.unit||'pc')+(n>1?'s':''):'Keep all '+q}</option>`).join('')}</select>`:`<input type="checkbox" data-pqx="${it.id}|${k}" ${ch?'':'checked'} aria-label="Leave out ${esc(pt.name)}">`} <em class="pn">${esc(pt.name)}</em>${lock?' <span class="chip" style="font-size:11px">required for existing students</span>':''}</span><span class="muted">${rm(pt.amt)}${q>1?' each':''}</span></div>`}).join('')}<div class="small muted" style="margin-top:4px">${(c.student||'New')==='Existing'?'Existing student: ticked items are left out as usual for returning children. Untick to charge them.':'Tick anything the child doesn’t need.'}</div></div>`:''}</div>`}).join(''):'<div class="small muted">No fee items for this programme. Add them in Fee settings.</div>'}</div>
+  ${items.length?items.map(it=>{if(it.group&&grpPick(cfg,c,it.group)!==it.id)return '';const gh=it.group?grpHead(it.group):'';const ex=(c.excluded||{})[it.id];const pq=(c.partsQty||{})[it.id]||{};return `${gh}<div class="lo"><div class="spread"><label class="row" style="gap:10px;font-weight:700"><input type="checkbox" data-ex="${it.id}" ${ex?'checked':''}> ${esc(it.name)}</label>${ex?`<select data-exr="${it.id}" style="width:auto">${['Waived','Not needed'].map(o=>`<option ${ex===o?'selected':''}>${o}</option>`).join('')}</select>`:''}</div>${!ex&&(it.freq==='once'||(c.override||{})[it.id])?`<div class="lo-adj">${adjOpen.has(it.id)||((c.override||{})[it.id]||{}).amt?`<label class="f">Charge instead (RM)<input type="number" step="0.01" data-b="calc.override.${it.id}.amt" value="${esc(((c.override||{})[it.id]||{}).amt??'')}" placeholder="standard amount"></label><label class="f">Reason / items left out<input data-b="calc.override.${it.id}.note" value="${esc(((c.override||{})[it.id]||{}).note??'')}" placeholder="e.g. Prorated – joined in June"></label>`:`<button class="btn small ghost" data-adj="${it.id}" style="color:var(--blue);padding:2px 0">Change amount</button>`}</div>`:''}${it.parts&&it.parts.length&&!ex?`<div class="lo-parts">${it.parts.map((pt,k)=>{const q=+pt.qty||1,ch=partQty(c,it,k),lock=false,usual=pt.req&&(c.student||'New')==='Existing';return `<div class="lo-p ${ch<q?'off':''}"><span>${lock?`<input type="checkbox" disabled aria-label="${esc(pt.name)} required">`:q>1?`<select data-pqo="${it.id}|${k}|${q}" aria-label="Leave out ${esc(pt.name)}">${Array.from({length:q+1},(_,n)=>n).map(n=>`<option value="${n}" ${n===q-ch?'selected':''}>${n?'Leave out '+n+' '+(pt.unit||'pc')+(n>1?'s':''):'Keep all '+q}</option>`).join('')}</select>`:`<input type="checkbox" data-pqx="${it.id}|${k}" ${ch?'':'checked'} aria-label="Leave out ${esc(pt.name)}">`} <em class="pn">${esc(pt.name)}</em>${usual?` <span class="chip ${ch<q?'ok':''}" style="font-size:11px">${ch<q?'waived this time':'usually charged · tick to waive'}</span>`:''}</span><span class="muted">${rm(pt.amt)}${q>1?' each':''}</span></div>`}).join('')}<div class="small muted" style="margin-top:4px">${(c.student||'New')==='Existing'?'Existing student: ticked items are left out as usual for returning children. Untick to charge them, or tick any item to waive it (e.g. FOC sports wear).':'Tick anything the child doesn’t need.'}</div></div>`:''}</div>`}).join(''):'<div class="small muted">No fee items for this programme. Add them in Fee settings.</div>'}</div>
   <div class="panel" id="discPanel" style="--dot:var(--blue)"><h3>Discounts <span class="chip red" style="text-transform:none;letter-spacing:0">Required</span></h3>${!discOK(draft)?`<div class="note-box" style="margin:-4px 0 12px;background:var(--t2);color:var(--t2-ink)">Choose the discount for this child, or tick <b>No discount</b>, before the breakdown is used.</div>`:''}
   ${(c.discounts||[]).map((d,i)=>`<div class="fields g-disc">
     <label class="f">What it’s for<input data-b="calc.discounts.${i}.label" value="${esc(d.label)}"></label>
@@ -595,10 +609,10 @@ function renderResult(){
 /* ---------- printable documents ---------- */
 const DOC_CSS=`.doc{font:10.5pt/1.5 Arial,Helvetica,sans-serif;color:#1b2a3d;background:#fff;width:100%;max-width:672px;margin:0;padding:2px 2px}
 .doc *{box-sizing:border-box}.doc h1{font-size:15pt;margin:0;color:#1a3b5e}.doc h2{font-size:11pt;margin:18px 0 6px;color:#d23f37;page-break-after:avoid}
-.doc table{border-collapse:collapse;width:100%;font-size:9.5pt;border:1.4px solid #44546a;table-layout:fixed}.doc td,.doc th{overflow-wrap:anywhere}.doc td,.doc th{border:1px solid #8c97a7;padding:5px 8px;text-align:left;vertical-align:top}.doc th{background:#e6ecf4;color:#1b2a3d;white-space:normal;letter-spacing:.02em;font-size:8.3pt;text-transform:uppercase}
+.doc table{border-collapse:collapse;width:100%;font-size:9.5pt;border:1.4px solid #44546a;table-layout:fixed}.doc td,.doc th{overflow-wrap:break-word;word-break:normal;hyphens:manual}.doc{overflow-wrap:break-word}.doc td,.doc th{border:1px solid #8c97a7;padding:5px 8px;text-align:left;vertical-align:top}.doc th{background:#e6ecf4;color:#1b2a3d;white-space:normal;letter-spacing:.02em;font-size:8.3pt;text-transform:uppercase}
 .doc tr{page-break-inside:avoid}.doc p{page-break-inside:avoid}.doc .r{text-align:right}.doc .hd{display:flex;gap:14px;align-items:center;border-bottom:3px solid #1a3b5e;padding-bottom:10px;margin-bottom:14px}
 .doc .hd img{width:64px;height:64px}.doc .hd small{display:block;font-size:8pt;color:#555}.doc .title{font-size:13pt;font-weight:bold;margin:4px 0 8px;color:#1b2a3d}
-.doc .bx{display:inline-block;width:11px;height:11px;border:1px solid #333;margin:0 5px 0 0;vertical-align:-1px}.doc .bx.on{background:#1a3b5e}.doc .opt{display:inline-block;margin-right:14px;white-space:nowrap}
+.doc .bx{display:inline-block;width:11px;height:11px;border:1px solid #333;margin:0 5px 0 0;vertical-align:-1px}.doc .bx.on{background:#1a3b5e}.doc .opt{display:inline-block;margin-right:14px;white-space:normal;max-width:100%}
 .doc .sig{display:flex;gap:40px;margin-top:34px;page-break-inside:avoid}.doc .sig div{flex:1;border-top:1px solid #333;padding-top:6px;font-size:9.5pt;min-height:70px}
 .doc ol{padding-left:26px;margin:4px 0}.doc .pb{page-break-before:always;height:0}.doc .copy{float:right;border:1.5px solid #d23f37;color:#d23f37;font-weight:bold;font-size:9pt;padding:3px 10px;border-radius:4px;letter-spacing:.05em;margin-top:6px}.doc .office{margin-top:16px;border:2px solid #1a3b5e;border-radius:8px;overflow:hidden;page-break-inside:avoid}.doc .office .oh{background:#1a3b5e;color:#fff;font-weight:bold;padding:6px 10px;font-size:10.5pt}.doc .office table td{border-color:#8c97a7}.doc .office tr:first-child td{border-top:0}.doc .office td:first-child{border-left:0}.doc .office td:last-child{border-right:0}.doc .office tr:last-child td{border-bottom:0}.doc ol li{margin-bottom:5px}.doc .tag{font-size:8pt;color:#666}.doc .v{font-weight:bold}.doc .blank{height:24px}`;
 function docHead(title){const s=cfg.school;return `<div class="hd"><img src="${LOGO}" alt=""><div><h1>${esc(s.name)}</h1><small>${esc(s.company)}<br>${esc(s.address)}<br>${esc(s.phone)} · ${esc(s.email)}</small></div></div><div class="title">${title}</div>`}
@@ -607,12 +621,12 @@ const bx=(on,l)=>`<span class="opt"><span class="bx ${on?'on':''}"></span>${l}</
 function breakdownBlock(p){
   const res=compute(cfg,p.calc);syncInst(cfg,p,res);const all=allInst(p);
   return res.terms.map(t=>`<h2>${esc(t.name)} (${t.range})${t.prorated?' · prorated '+fmtU(t.units)+' of '+t.tm:''}</h2><table>${t.lines.map(l=>`<tr><td>${esc(l.label)}${l.note?`<div class="tag">${esc(l.note)}</div>`:''}</td><td class="r" style="width:130px">${l.struck?'—':rm(l.amt)}</td></tr>`).join('')}<tr><th>Term total</th><th class="r">${rm(t.total)}</th></tr></table>`).join('')
-  +`<h2>Payment schedule</h2><table><tr><th style="width:34px">No.</th><th style="width:96px">Due date</th><th style="width:92px">Term</th><th>What it covers</th><th class="r" style="width:96px">Amount</th></tr>${all.map((i,n)=>{const t=res.terms.find(x=>x.ti===i.ti);return `<tr><td>${n+1}</td><td>${fmtD(i.due)}</td><td>${esc(cfg.terms[i.ti].name)} (${i.k+1}/${i.n})</td><td class="tag" style="font-size:8.5pt;color:#333">${esc(compTxt(instComp(t,p.inst[i.ti],i.k)))}</td><td class="r">${rm(i.amt)}</td></tr>`}).join('')}<tr><th colspan="4">Total payable for ${cfg.year}</th><th class="r">${rm(res.year)}</th></tr></table>`;
+  +`<h2>Payment schedule</h2><table><tr><th style="width:44px">No.</th><th style="width:96px">Due date</th><th style="width:92px">Term</th><th>What it covers</th><th class="r" style="width:96px">Amount</th></tr>${all.map((i,n)=>{const t=res.terms.find(x=>x.ti===i.ti);return `<tr><td>${n+1}</td><td>${fmtD(i.due)}</td><td>${esc(cfg.terms[i.ti].name)} (${i.k+1}/${i.n})</td><td class="tag" style="font-size:8.5pt;color:#333">${esc(compTxt(instComp(t,p.inst[i.ti],i.k)))}</td><td class="r">${rm(i.amt)}</td></tr>`}).join('')}<tr><th colspan="4">Total payable for ${cfg.year}</th><th class="r">${rm(res.year)}</th></tr></table>`;
 }
 function agreementDoc(p,copy){
   const s=cfg.school,blank=!p,last=cfg.terms[cfg.terms.length-1].name;
   const row=(l,v)=>`<tr><td style="width:36%">${l}</td><td class="${blank?'blank':''}">${blank?'':val(v)}</td></tr>`;
-  const sched=blank?`<h2>Fee breakdown and payment schedule</h2><table><tr><th style="width:40px">No.</th><th>Term</th><th>Due date</th><th class="r">Amount (RM)</th></tr>${[1,2,3,4,5,6,7,8].map(i=>`<tr><td>${i}</td><td></td><td></td><td></td></tr>`).join('')}<tr><th colspan="3">Total payable for ${cfg.year}</th><th></th></tr></table><p class="tag">Attach the fee breakdown prepared by the school office.</p>`:breakdownBlock(clone(p));
+  const sched=blank?`<h2>Fee breakdown and payment schedule</h2><table><tr><th style="width:44px">No.</th><th>Term</th><th>Due date</th><th class="r">Amount (RM)</th></tr>${[1,2,3,4,5,6,7,8].map(i=>`<tr><td>${i}</td><td></td><td></td><td></td></tr>`).join('')}<tr><th colspan="3">Total payable for ${cfg.year}</th><th></th></tr></table><p class="tag">Attach the fee breakdown prepared by the school office.</p>`:breakdownBlock(clone(p));
   return `<div class="doc">${copy?`<div class="copy">${copy}</div>`:''}${docHead('Instalment Payment Agreement · '+cfg.year)}
   <p>${esc(fillT(cfg.remarks.agreementIntro))}</p>
   <h2>1. Parent and child</h2><table>${row('Parent / guardian',p?.parent.name)}${row('IC / passport no.',p?.parent.ic)}${row('Relationship',p?.parent.relation)}${row('Mobile / email',p?[p.parent.phone,p.parent.email].filter(Boolean).join(' / '):'')}${row('Home address',p?.parent.address)}${row('Child’s name',p?.child.name)}${row('Age group / programme',p?p.calc.age+' · '+progOf(cfg,p.calc.program).name:'')}${row('Start date',p?fmtD(p.calc.enrolDate):'')}</table>
@@ -644,7 +658,7 @@ function statementDoc(p){
   const res=compute(cfg,p.calc);syncInst(cfg,p,res);const all=allInst(p);
   return `<div class="doc">${docHead('Instalment Statement · '+viewYear)}<table><tr><td style="width:36%">Child</td><td class="v">${esc(p.child.name)}</td></tr><tr><td>Parent / guardian</td><td class="v">${esc(p.parent.name)}${p.parent.phone?' · '+esc(p.parent.phone):''}</td></tr><tr><td>Age group / programme</td><td class="v">${esc(p.calc.age)} · ${esc(progOf(cfg,p.calc.program).name)}</td></tr><tr><td>Plan period</td><td class="v">${fmtD(all[0]?.due)} to ${fmtD(all[all.length-1]?.due)}</td></tr></table>
   <h2>Summary as at ${fmtD(todayISO())}</h2>${sumTable(sums(all))}
-  <h2>Instalments</h2><table><tr><th style="width:36px">No.</th><th>Term</th><th>Due date</th><th class="r">Amount</th><th>Status</th></tr>${all.map((i,n)=>`<tr><td>${n+1}</td><td>${esc(cfg.terms[i.ti].name)} (${i.k+1} of ${i.n})</td><td>${fmtD(i.due)}</td><td class="r">${rm(i.amt)}</td><td>${stTag(i)}</td></tr>`).join('')}</table>
+  <h2>Instalments</h2><table><tr><th style="width:44px">No.</th><th>Term</th><th>Due date</th><th class="r">Amount</th><th>Status</th></tr>${all.map((i,n)=>`<tr><td>${n+1}</td><td>${esc(cfg.terms[i.ti].name)} (${i.k+1} of ${i.n})</td><td>${fmtD(i.due)}</td><td class="r">${rm(i.amt)}</td><td>${stTag(i)}</td></tr>`).join('')}</table>
   <p class="tag" style="margin-top:12px">As at ${fmtD(todayISO())}. ${esc(fillT(cfg.remarks.statement))}</p></div>`;
 }
 function repYM(){return repMonth?viewYear+'-'+pad(repMonth):(viewYear-1)+'-12'}
@@ -684,6 +698,7 @@ function activePlans(){return yearPlans().filter(p=>p.status==='Active').sort((a
 function reportDoc(kind){
   const ps=activePlans(),today=todayISO();
   if(kind==='monthly')return monthlyDoc(ps);
+  if(kind==='subs')return subsDoc();
   if(kind==='year'){
     const rows=ps.map(p=>{const a=allInst(p);return{p,a,s:sums(a),next:a.find(i=>!i.paid)}});
     const tot=sums(rows.flatMap(r=>r.a));
@@ -720,7 +735,38 @@ async function saveFile(filename,data){
   try{const u=URL.createObjectURL(data);const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);flash('Downloaded '+filename);return true}catch(e){flash('Could not download the file');return false}
 }
 async function makePDF(kind,p,btn){return pdfFrom(docFor(kind,p),docName(kind,p),btn)}
-async function makeReport(kind,btn){const names={monthly:'TJC Monthly Instalment Report '+repLabel(),year:'TJC Instalment Report '+viewYear,month:'TJC Instalments Due '+repLabel(),overdue:'TJC Unpaid Instalments '+viewYear+' as at '+todayISO()};return pdfFrom(reportDoc(kind),names[kind],btn)}
+async function makeReport(kind,btn){const names={subs:'TJC Instalment Submissions by Status '+(subAll()?'(all dates)':subFrom+' to '+subTo),monthly:'TJC Monthly Instalment Report '+repLabel(),year:'TJC Instalment Report '+viewYear,month:'TJC Instalments Due '+repLabel(),overdue:'TJC Unpaid Instalments '+viewYear+' as at '+todayISO()};return pdfFrom(reportDoc(kind),names[kind],btn)}
+/* Pushes anything that would straddle a page break onto the next page, so no line of text is sliced.
+   Headings are kept with the first lines that follow them; long tables repeat their header row. */
+function paginateDoc(doc){
+  const PAGE=1024,SAFE=6;   // A4 height minus 12+14mm margins, in CSS px (html2pdf lays pages out at 96px/inch)
+  const top=el=>el.getBoundingClientRect().top-doc.getBoundingClientRect().top;
+  const spacer=h=>{const d=document.createElement('div');d.className='pdf-sp';d.style.cssText='height:'+h+'px;margin:0;padding:0;border:0';return d};
+  const blocks=[...doc.querySelectorAll('.hd,.title,h2,p,li,tr,.sig,.office,.copy-block,.note,.pb')];
+  for(let guard=0;guard<4000;guard++){
+    let moved=false;
+    for(const el of blocks){
+      if(!el.isConnected)continue;
+      if(el.classList.contains('pb')){const t=top(el),rem=t%PAGE;if(rem>1){el.replaceWith(spacer(PAGE-rem));el.classList.remove('pb');moved=true;break}continue}
+      const t=top(el),h=el.getBoundingClientRect().height;if(!h||h>PAGE*0.9)continue;
+      const keep=el.tagName==='H2'||el.classList.contains('title')?Math.min(90,PAGE*0.15):0;   // heading + a couple of rows
+      const pg=Math.floor(t/PAGE),end=t+h+keep;
+      if(end>(pg+1)*PAGE-SAFE&&t%PAGE>2){
+        const gap=(pg+1)*PAGE-t;
+        if(el.tagName==='TR'){
+          const tb=el.closest('table'),head=tb&&tb.querySelector('tr');
+          if(head===el)continue;
+          const cols=[...el.children].reduce((n,c)=>n+(+c.colSpan||1),0);
+          const sp=document.createElement('tr');sp.className='pdf-sp';sp.innerHTML=`<td colspan="${cols}" style="height:${gap}px;padding:0;border:0;border-left:0;border-right:0;background:#fff"></td>`;
+          el.before(sp);
+          if(head&&head.querySelector('th')&&!el.querySelector('th')){const rh=head.cloneNode(true);rh.classList.add('pdf-rh');el.before(rh)}
+        } else el.before(spacer(gap));
+        moved=true;break;
+      }
+    }
+    if(!moved)break;
+  }
+}
 async function pdfFrom(html,name,btn){
   if(!window.html2pdf){flash('The PDF maker didn’t load. Check your connection and reload.');return}
   if(btn){btn.disabled=true;var old=btn.textContent;btn.textContent='Making PDF…'}
@@ -728,17 +774,75 @@ async function pdfFrom(html,name,btn){
   const holder=document.createElement('div');holder.style.cssText='position:absolute;left:0;top:0;width:680px;background:#fff;z-index:-1';
   holder.innerHTML=`<style>${DOC_CSS}</style>`+html;document.body.appendChild(holder);
   try{
-    const blob=await html2pdf().set({margin:[12,12,14,12],image:{type:'jpeg',quality:.96},html2canvas:{scale:2,backgroundColor:'#ffffff',useCORS:true,scrollX:0,scrollY:0},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy'],avoid:['tr','.sig','h2']}}).from(holder.querySelector('.doc')).outputPdf('blob');
+    const doc=holder.querySelector('.doc');
+    await Promise.all([...doc.querySelectorAll('img')].map(im=>im.complete?0:new Promise(r=>{im.onload=im.onerror=r})));
+    paginateDoc(doc);
+    const blob=await html2pdf().set({margin:[12,12,14,12],image:{type:'jpeg',quality:.96},html2canvas:{scale:2,backgroundColor:'#ffffff',useCORS:true,scrollX:0,scrollY:0},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:[]}}).from(doc).toPdf().get('pdf').then(pdf=>{
+      const n=pdf.internal.getNumberOfPages(),label=name.length>90?name.slice(0,88)+'…':name;
+      for(let i=1;i<=n;i++){pdf.setPage(i);pdf.setDrawColor(190,198,210);pdf.setLineWidth(.2);pdf.line(12,287,198,287);pdf.setFont('helvetica','normal');pdf.setFontSize(7.5);pdf.setTextColor(110,118,130);
+        pdf.text(label,12,291.5);pdf.text('Page '+i+' of '+n,198,291.5,{align:'right'})}
+      return pdf.output('blob')});
     await saveFile(name+'.pdf',blob);
-  }catch(e){flash('Could not make the PDF')}
+  }catch(e){console.error(e);flash('Could not make the PDF')}
   finally{holder.remove();window.scrollTo(sx,sy);if(btn){btn.disabled=false;btn.textContent=old}}
 }
 function makeHTML(kind,p){return saveFile(docName(kind,p)+'.html',new Blob([`<!doctype html><html><head><meta charset="utf-8"><title>${esc(docName(kind,p))}</title><style>body{margin:32px auto;background:#fff}${DOC_CSS}@media print{body{margin:0}}</style></head><body>${docFor(kind,p)}</body></html>`],{type:'text/html'}))}
+
+let subFrom='0001-01-01',subTo='9999-12-31',subSort='desc';
+const SUB_ORDER=['New from parents','Requested','Breakdown ready','Principal signed','Active','Completed','Declined','Withdrawn'];
+const SUB_SHORT={'New from parents':'New','Breakdown ready':'Breakdown','Principal signed':'Signed'};
+const SUB_COL={'New from parents':'red','Requested':'warn','Breakdown ready':'warn','Principal signed':'blue','Active':'ok','Completed':'blue','Declined':'red','Withdrawn':''};
+function subAll(){return subFrom<='0001-01-01'&&subTo>='9999-12-31'}
+function subPeriod(){return subAll()?'All dates':fmtD(subFrom)+' – '+fmtD(subTo)}
+function subDay(v){if(!v)return '';const s=String(v);if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;const d=new Date(s);return isNaN(d)?s.slice(0,10):iso(d.getFullYear(),d.getMonth()+1,d.getDate())}
+function subData(){
+  const inP=d=>!!d&&d>=subFrom&&d<=subTo;
+  const recs=plans.map(p=>({kind:'rec',id:p.id,status:shownStatus(p),date:subDay(p.requestDate||(p.history&&p.history[0]&&p.history[0].at)),child:p.child.name||'Unnamed',parent:p.parent.name||'',phone:p.parent.phone||'',prog:(progOf(cfg,p.calc.program)||{}).name||'',year:planYear(p)})).filter(x=>inP(x.date));
+  const reqs=requests.map(r=>{const d=r.data||{};return{kind:'req',id:r.id,status:'New from parents',date:subDay(r.submittedAt),child:d.cName||'',parent:d.pName||'',phone:d.pPhone||'',prog:(cfg.programs[+d.prog]||{}).name||'',year:+String(d.cStart||'').slice(0,4)||''}}).filter(x=>inP(x.date));
+  const cmp=(a,b)=>a.date<b.date?-1:a.date>b.date?1:0;
+  const all=[...reqs,...recs].sort((a,b)=>subSort==='asc'?cmp(a,b):cmp(b,a));
+  const counts=Object.fromEntries(SUB_ORDER.map(k=>[k,0]));all.forEach(x=>counts[x.status]=(counts[x.status]||0)+1);
+  const months=[...new Set(all.map(x=>x.date.slice(0,7)))].sort();if(subSort!=='asc')months.reverse();
+  const byMonth=months.map(m=>({m,label:MON[+m.slice(5)-1]+' '+m.slice(0,4),c:Object.fromEntries(SUB_ORDER.map(k=>[k,all.filter(x=>x.date.startsWith(m)&&x.status===k).length])),n:all.filter(x=>x.date.startsWith(m)).length}));
+  return{all,counts,byMonth,used:SUB_ORDER.filter(k=>counts[k])};
+}
+function subPanel(){
+  const D=subData(),presets=[['month','This month'],['last','Last month'],['year','This year'],['all','All']];
+  return `<div class="panel" id="subPanel" style="--dot:var(--navy);margin-bottom:16px"><div class="spread"><h3 style="margin:0">Submissions by status</h3><div class="row"><button class="btn" data-rep="subs">PDF</button><button class="btn" data-subxl>Excel</button></div></div>
+  <p class="small muted" style="margin:6px 0 12px">Every instalment request — new ones from the parent link and saved records — counted by status, by request date. Covers this year and last year (older years are archived).</p>
+  <div class="row sub-ctl">${presets.map(([k,l])=>`<button class="btn ghost" data-subp="${k}">${l}</button>`).join('')}
+  <label class="row small" style="gap:6px;font-weight:700">From <input type="date" id="subFrom" value="${subAll()?'':subFrom}" style="width:auto"></label><label class="row small" style="gap:6px;font-weight:700">To <input type="date" id="subTo" value="${subAll()?'':subTo}" style="width:auto"></label>
+  <label class="row small" style="gap:6px;font-weight:700">Sort <select id="subSort" style="width:auto"><option value="desc" ${subSort!=='asc'?'selected':''}>Newest first</option><option value="asc" ${subSort==='asc'?'selected':''}>Oldest first</option></select></label></div>
+  <div class="sub-tiles">${SUB_ORDER.map(k=>`<div class="sub-tile ${D.counts[k]?'':'zero'}"><span class="chip ${SUB_COL[k]}">${k}</span><b>${D.counts[k]}</b></div>`).join('')}<div class="sub-tile tot"><span class="small"><b style="font-size:13px">Total</b><br>${esc(subPeriod())}</span><b>${D.all.length}</b></div></div>
+  ${D.all.length?`<h3 style="margin-top:16px">By month</h3><div class="tbl"><table><thead><tr><th>Month</th>${D.used.map(k=>`<th class="num">${k}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${D.byMonth.map(r=>`<tr><td><b>${r.label}</b></td>${D.used.map(k=>`<td class="num">${r.c[k]||'–'}</td>`).join('')}<td class="num"><b>${r.n}</b></td></tr>`).join('')}</tbody></table></div>
+  ${D.used.map(k=>{const L=D.all.filter(x=>x.status===k);return `<details class="sub-grp" ${k==='New from parents'||k==='Requested'?'open':''}><summary><span class="chip ${SUB_COL[k]}">${k}</span> <b>${L.length}</b></summary><div class="tbl"><table><thead><tr><th>Request date</th><th>Child</th><th>Parent / mobile</th><th>Programme</th><th class="num">Year</th></tr></thead><tbody>${L.map(x=>`<tr ${x.kind==='rec'?`class="click" data-open="${x.id}" style="cursor:pointer"`:''}><td>${fmtD(x.date)}</td><td><b>${esc(x.child)}</b></td><td>${esc(x.parent)}<div class="small muted">${esc(x.phone)}</div></td><td>${esc(x.prog)}</td><td class="num">${x.year||''}</td></tr>`).join('')}</tbody></table></div></details>`}).join('')}`
+  :`<div class="empty" style="margin-top:12px">No submissions in ${esc(subPeriod())}.</div>`}</div>`;
+}
+function subsDoc(){
+  const D=subData();
+  return `<div class="doc">${docHead('Instalment Submissions by Status')}<p class="tag" style="font-size:9pt">Period: ${esc(subPeriod())} (by request date) · Prepared ${fmtD(todayISO())} · ${D.all.length} submission${D.all.length===1?'':'s'}<br>“New” = sent through the parent link, not yet acknowledged. “Completed” = active plan with every instalment ticked paid.</p>
+  <h2>Summary</h2><table><tr><th>Status</th><th class="r" style="width:110px">Count</th></tr>${SUB_ORDER.map(k=>`<tr><td>${k}</td><td class="r">${D.counts[k]}</td></tr>`).join('')}<tr><th>Total</th><th class="r">${D.all.length}</th></tr></table>
+  ${D.byMonth.length?`<h2>By month</h2><table><tr><th style="width:80px">Month</th>${D.used.map(k=>`<th class="r" style="word-break:normal;overflow-wrap:normal;font-size:7pt">${SUB_SHORT[k]||k}</th>`).join('')}<th class="r">Total</th></tr>${D.byMonth.map(r=>`<tr><td>${r.label}</td>${D.used.map(k=>`<td class="r">${r.c[k]||'–'}</td>`).join('')}<td class="r"><b>${r.n}</b></td></tr>`).join('')}</table>`:''}
+  ${D.used.map(k=>{const L=D.all.filter(x=>x.status===k);return `<h2>${k} · ${L.length}</h2><table><tr><th style="width:92px">Request date</th><th>Child</th><th>Parent / mobile</th><th>Programme</th><th class="r" style="width:60px">Year</th></tr>${L.map(x=>`<tr><td>${fmtD(x.date)}</td><td><b>${esc(x.child)}</b></td><td>${esc(x.parent)}<div class="tag">${esc(x.phone)}</div></td><td>${esc(x.prog)}</td><td class="r">${x.year||''}</td></tr>`).join('')}</table>`}).join('')}</div>`;
+}
+async function downloadSubsExcel(btn){
+  if(btn)btn.disabled=true;
+  try{await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+    const D=subData(),wb=XLSX.utils.book_new(),add=(rows,name)=>{if(!rows.length)rows=[{Note:'None in this period'}];const ws=XLSX.utils.json_to_sheet(rows);const ks=Object.keys(rows[0]);ws['!cols']=ks.map(k=>({wch:Math.min(40,Math.max(k.length+2,...rows.map(r=>String(r[k]??'').length+1)))}));XLSX.utils.book_append_sheet(wb,ws,name)};
+    add([...SUB_ORDER.map(k=>({Status:k,Count:D.counts[k]})),{Status:'Total',Count:D.all.length}],'Summary');
+    add(D.byMonth.map(r=>({Month:r.label,...Object.fromEntries(SUB_ORDER.map(k=>[k,r.c[k]])),Total:r.n})),'By month');
+    add(D.all.map(x=>({'Request date':x.date,Status:x.status,Child:x.child,Parent:x.parent,Mobile:x.phone,Programme:x.prog,'School year':x.year})),'Submissions');
+    await saveFile('TJC Instalment Submissions '+(subAll()?'all dates':subFrom+' to '+subTo)+'.xlsx',new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+  }catch(e){console.error(e);flash('Could not make the Excel file')}finally{if(btn)btn.disabled=false}
+}
+function setSubPreset(k){const d=new Date(),y=d.getFullYear(),m=d.getMonth()+1;
+  if(k==='month'){subFrom=iso(y,m,1);subTo=iso(y,m,31)}else if(k==='last'){subFrom=iso(y,m-1,1);subTo=iso(y,m-1,31)}else if(k==='year'){subFrom=y+'-01-01';subTo=y+'-12-31'}else{subFrom='0001-01-01';subTo='9999-12-31'}}
 
 function viewReports(){
   const ps=activePlans(),rows=ps.map(p=>{const a=allInst(p);return{p,s:sums(a),next:a.find(i=>!i.paid)}}),tot=sums(ps.flatMap(allInst));
   return `${copyBanner()}<h1>Instalment Reports · ${viewYear}</h1><p class="sub">Paid, unpaid and upcoming instalments for children on an active plan. Paid follows the ticks on each record.</p>
   <div class="tiles"><div class="tile" style="background:var(--ok-soft);border-color:transparent"><div class="n" style="color:var(--ok);font-size:22px">${rm(tot.paid)}</div><div class="l">Paid</div></div><div class="tile c2"><div class="n" style="font-size:22px">${rm(tot.over)}</div><div class="l">Unpaid · overdue</div></div><div class="tile c3"><div class="n" style="font-size:22px">${rm(tot.soon)}</div><div class="l">Due in 30 days</div></div><div class="tile c1"><div class="n" style="font-size:22px">${rm(tot.up)}</div><div class="l">Upcoming</div></div></div>
+  ${subPanel()}
   <div class="rep-grid">
   <div class="panel rep" style="--dot:var(--red)"><h3>Monthly report</h3><p class="small muted">Who is on instalment, what is outstanding at month end, and what falls due that month.</p><div class="row"><select id="repMonth2" style="width:auto"><option value="0" ${repMonth===0?'selected':''}>Dec ${viewYear-1}</option>${MON.map((m,i)=>`<option value="${i+1}" ${repMonth===i+1?'selected':''}>${m} ${viewYear}</option>`).join('')}</select><button class="btn primary" data-rep="monthly">Download PDF</button></div></div>
   <div class="panel rep" style="--dot:var(--sun)"><h3>Due in a month</h3><p class="small muted">Every instalment due in the chosen month, with its status.</p><div class="row"><select id="repMonth" style="width:auto"><option value="0" ${repMonth===0?'selected':''}>Dec ${viewYear-1}</option>${MON.map((m,i)=>`<option value="${i+1}" ${repMonth===i+1?'selected':''}>${m} ${viewYear}</option>`).join('')}</select><button class="btn" data-rep="month">Download PDF</button></div></div>
@@ -822,7 +926,7 @@ function viewSettings(){
       <div><div class="fi-lbl">Options</div><div class="row" style="gap:14px"><label class="row small" style="gap:5px;font-weight:700"><input type="checkbox" data-cb="items.${ii}.prorate" ${it.prorate?'checked':''}>Prorate</label><label class="row small" style="gap:5px;font-weight:700"><input type="checkbox" data-cb="items.${ii}.disc" ${it.disc?'checked':''}>Discount applies</label><label class="row small" style="gap:5px;font-weight:700"><input type="checkbox" data-cb="items.${ii}.first" ${it.first?'checked':''}>Collect with 1st instalment of the term</label><label class="row small" style="gap:5px;font-weight:700" title="Items with the same group: a programme can only use one of them">Group<input data-c="items.${ii}.group" value="${esc(it.group||'')}" style="width:70px;padding:3px 8px" placeholder="none"></label>${it.freq==='term'?`<label class="row small" style="gap:5px;font-weight:700"><input type="checkbox" data-cbr="items.${ii}.dumcOn" ${it.dumcOn?'checked':''}>DUMC split</label>`:''}</div></div></div>
     <div class="fi-ages">${c.ages.map(a=>`<label class="f">${esc(a)} (RM)<input type="number" step="0.01" data-c="items.${ii}.amt.${a}" value="${esc((it.amt||{})[a]??'')}" style="text-align:right"></label>`).join('')}</div>
     ${it.dumcOn?`<div class="fi-parts"><div class="fi-lbl">DUMC Staff · semester fee per term (parent pays; the rest is tuition paid by DUMC)</div><div class="fi-ages">${c.ages.map(a=>`<label class="f">${esc(a)} (RM)<input type="number" step="0.01" data-c="items.${ii}.sem.${a}" value="${esc((it.sem||{})[a]??'')}" style="text-align:right"></label>`).join('')}</div></div>`:''}
-    ${it.parts&&it.parts.length?`<div class="fi-parts"><div class="fi-lbl">Breakdown · “Existing” is the usual quantity for returning students · total ${rm(it.parts.reduce((x,pt)=>x+(+pt.amt||0)*(+pt.qty||1),0))}</div>${it.parts.map((pt,k)=>`<div class="fi-part"><input data-c="items.${ii}.parts.${k}.name" value="${esc(pt.name)}" aria-label="Line name"><label class="row small" style="gap:4px;white-space:nowrap">RM<input type="number" step="0.01" data-c="items.${ii}.parts.${k}.amt" value="${esc(pt.amt)}" style="width:90px;text-align:right" aria-label="Amount each"></label><label class="row small" style="gap:4px;white-space:nowrap">×<input type="number" min="1" data-c="items.${ii}.parts.${k}.qty" value="${esc(pt.qty||1)}" style="width:60px" aria-label="Quantity"></label><label class="row small" style="gap:4px;white-space:nowrap" title="Default quantity for existing students">Existing<input type="number" min="0" data-c="items.${ii}.parts.${k}.ex" value="${esc(pt.ex??pt.qty??1)}" style="width:60px" aria-label="Existing student default"></label><label class="row small" style="gap:4px;white-space:nowrap"><input type="checkbox" data-cb="items.${ii}.parts.${k}.req" ${pt.req?'checked':''}>Required (existing)</label><button class="btn ghost danger small" data-delpart="${ii}|${k}" aria-label="Remove line">✕</button></div>`).join('')}</div>`:''}
+    ${it.parts&&it.parts.length?`<div class="fi-parts"><div class="fi-lbl">Breakdown · “Existing” is the usual quantity for returning students · total ${rm(it.parts.reduce((x,pt)=>x+(+pt.amt||0)*(+pt.qty||1),0))}</div>${it.parts.map((pt,k)=>`<div class="fi-part"><input data-c="items.${ii}.parts.${k}.name" value="${esc(pt.name)}" aria-label="Line name"><label class="row small" style="gap:4px;white-space:nowrap">RM<input type="number" step="0.01" data-c="items.${ii}.parts.${k}.amt" value="${esc(pt.amt)}" style="width:90px;text-align:right" aria-label="Amount each"></label><label class="row small" style="gap:4px;white-space:nowrap">×<input type="number" min="1" data-c="items.${ii}.parts.${k}.qty" value="${esc(pt.qty||1)}" style="width:60px" aria-label="Quantity"></label><label class="row small" style="gap:4px;white-space:nowrap" title="Default quantity for existing students">Existing<input type="number" min="0" data-c="items.${ii}.parts.${k}.ex" value="${esc(pt.ex??pt.qty??1)}" style="width:60px" aria-label="Existing student default"></label><label class="row small" style="gap:4px;white-space:nowrap"><input type="checkbox" data-cb="items.${ii}.parts.${k}.req" ${pt.req?'checked':''}>Usually charged (existing)</label><button class="btn ghost danger small" data-delpart="${ii}|${k}" aria-label="Remove line">✕</button></div>`).join('')}</div>`:''}
     <button class="btn small ghost" data-addpart="${ii}" style="align-self:flex-start;color:var(--blue)">+ Add breakdown line</button>
   </div>`).join('')}</div>
   <div class="row" style="margin-top:12px"><button class="btn small" data-additem>+ Add fee item</button><span class="small muted">Prorate adjusts the first term to the months attended. “Discount applies” marks the fees that discounts are worked out on.</span></div></div>
@@ -962,6 +1066,8 @@ document.addEventListener('click',async e=>{
   if(d.back!==undefined){view='plans';render();return}
   if(d.filter){planFilter=d.filter;render();return}
   if(d.paid1){e.stopPropagation();const[id,ti,k]=d.paid1.split('|');t.disabled=true;await quickPaid(id,ti,+k);return}
+  if(d.subp){setSubPreset(d.subp);render();return}
+  if(d.subxl!==undefined){await downloadSubsExcel(t);return}
   if(d.rep){await makeReport(d.rep,t);return}
   if(d.save!==undefined){await savePlan();return}
   if(d.del!==undefined){if(t.dataset.confirm){try{await api('deletePlan',{id:draft.id})}catch(err){if(err.code==='wrong_pin')return}plans=plans.filter(x=>x.id!==draft.id);flash('Record deleted');view='plans';render()}else{t.dataset.confirm='1';t.textContent='Tap again to delete';setTimeout(()=>{if(t.isConnected){t.dataset.confirm='';t.textContent='Delete record'}},3000)}return}
@@ -1010,6 +1116,8 @@ document.addEventListener('click',async e=>{
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='apiIn'||e.target.id==='pinIn'))doLogin()});
 document.addEventListener('change',e=>{
   const el=e.target,d=el.dataset;
+  if(el.id==='subFrom'||el.id==='subTo'){if(el.id==='subFrom')subFrom=el.value||'0001-01-01';else subTo=el.value||'9999-12-31';if(subFrom>subTo){const x=subFrom;subFrom=subTo;subTo=x}render();return}
+  if(el.id==='subSort'){subSort=el.value;render();return}
   if(el.id==='adminName'){try{localStorage.setItem('tjcAdmin',el.value.trim())}catch(e){window.__admin=el.value.trim()}return}
   if(el.id==='formFile'){handleUpload(el.files&&el.files[0]);return}
   if(d.b){let v=el.value;if(el.type==='number')v=v===''?'':+v;set(draft,d.b,v);
@@ -1018,6 +1126,7 @@ document.addEventListener('change',e=>{
     if(['calc.program','calc.holiday','calc.age','calc.enrolDate','status','calc.deposit','calc.student','child.newStudent'].includes(d.b))rerenderEditor();else renderResult();return}
   if(el.dataset.bCb){set(draft,el.dataset.bCb,el.checked);if(el.checked)draft.calc.noDiscount=false;rerenderEditor();return}
   if(d.nodisc!==undefined){draft.calc.noDiscount=el.checked;rerenderEditor();return}
+  if(d.grp){const[g,id]=d.grp.split('|');const c=draft.calc;c.grpPick=c.grpPick||{};c.grpPick[c.program+'|'+g]=id;cfg.items.filter(it=>it.group===g&&it.id!==id).forEach(it=>{if(c.excluded)delete c.excluded[it.id]});rerenderEditor();return}
   if(d.ex){draft.calc.excluded=draft.calc.excluded||{};if(el.checked)draft.calc.excluded[d.ex]='Waived';else delete draft.calc.excluded[d.ex];rerenderEditor();return}
   if(d.man){const i=d.man.indexOf('|'),ti=d.man.slice(0,i),k=d.man.slice(i+1);const m=draft.calc.manual=draft.calc.manual||{};m[ti]=m[ti]||{};if(el.value==='')delete m[ti][k];else m[ti][k]=r2(el.value);renderResult();return}
   if(d.xamt){const[ti,xi]=d.xamt.split('|');draft.calc.extra[ti][xi].amt=r2(el.value);renderResult();return}
