@@ -507,11 +507,11 @@ function waitingPlans(){return plans.filter(p=>p.status==='Breakdown ready').sor
 function decidedPlans(){return plans.filter(p=>p.principal&&p.principal.decision&&p.principal.at).sort((a,b)=>a.principal.at<b.principal.at?1:-1).slice(0,12)}
 function approvalLink(){return location.href.split('#')[0]+'#approve'}
 function principalWA(list){
-  const n=waNumber(cfg.school.principalPhone);if(!n)return '';
   const who=(cfg.school.principal||'').trim();
-  const lines=list.map(p=>{const t=withYearCfg(planYear(p),()=>compute(cfg,p.calc).year);return '• '+(p.child.name||'Unnamed')+' – '+progOf(cfg,p.calc.program).name+' – '+rm(t)+' for the year'}).join('\n');
-  const msg=`Hi${who?' '+who:''}, ${list.length===1?'an instalment request is':list.length+' instalment requests are'} ready for your approval:\n${lines}\n\nThe printed copies are on your desk. After signing, please tap Approve here:\n${approvalLink()}`;
-  return 'https://wa.me/'+n+'?text='+encodeURIComponent(msg);
+  const items=list.map((p,i)=>withYearCfg(planYear(p),()=>{const r=compute(cfg,p.calc),a=allInst(p);
+    return `${list.length>1?(i+1)+'. ':''}🧒 *${p.child.name||'Unnamed'}* (${p.calc.age})\n     📚 ${progOf(cfg,p.calc.program).name}\n     💰 ${rm(r.year)} · ${a.length} payment${a.length===1?'':'s'}`})).join('\n\n');
+  const msg=`📋 *TJC Instalment Approval*\n\nHi${who?' '+who:''} 👋\n${list.length===1?'1 request is':list.length+' requests are'} ready for your approval:\n\n${items}\n\n✍️ Printed ${list.length===1?'copy is':'copies are'} on your desk. After signing, tap *Approve* here:\n🔗 ${approvalLink()}`;
+  return 'https://wa.me/?text='+encodeURIComponent(msg);
 }
 function apSummary(p){
   return withYearCfg(planYear(p),()=>{
@@ -541,16 +541,16 @@ function viewApprove(){
       <div class="row" style="gap:8px;margin-top:8px">${[['Approved','ok'],['Approved with changes','warn'],['Not approved','danger']].map(([d,cl])=>`<button class="btn ${pick===d?'primary':''} ap-${cl}" data-appick="${p.id}|${d}">${d==='Approved'?'Approve':d==='Approved with changes'?'Approve with changes':'Not approve'}</button>`).join('')}</div>
       ${pick?`<div class="note-box" style="margin-top:10px"><div class="row spread" style="gap:10px"><span>Confirm <b>${pick}</b> for ${esc(p.child.name||'this child')}?</span><span class="row" style="gap:8px"><button class="btn ghost small" data-apcancel="${p.id}">Cancel</button><button class="btn primary small" data-apconfirm="${p.id}">Confirm</button></span></div></div>`:''}</div>`
       :`<div class="small muted" style="margin-top:10px">Waiting for the Principal. She approves here after signing the printed copy, and the record then moves to <b>Principal signed</b>.</div>`}</div>`};
-  return `<h1>${P?'Approvals':'Principal approvals'}</h1><p class="sub">${P?'Instalment requests prepared by the office. Check the details against the printed copy, sign it, then tap your decision.':'Records at “Breakdown ready” wait here for the Principal. Send her a WhatsApp, then print the agreement pack for her to sign.'}</p>
+  return `<h1>${P?'Approvals':'Principal approvals'}</h1><p class="sub">${P?'Instalment requests prepared by the office. Check the details against the printed copy, sign it, then tap your decision.':'Records at “Breakdown ready” wait here for the Principal. Tap Send on WhatsApp, pick her chat (or any group), then print the agreement pack for her to sign.'}</p>
   ${P?`<div class="panel" style="--dot:var(--navy)"><label class="f" style="max-width:340px">Your name (saved with each decision)<input id="apName" value="${esc(principalName())}" placeholder="Principal’s name"></label></div>`
-     :wait.length>1&&cfg.school.principalPhone?`<div class="row" style="margin-bottom:12px"><a class="btn" href="${principalWA(wait)}" target="_blank" rel="noopener" data-sendall>Send all ${wait.length} to Principal on WhatsApp</a></div>`:''}
-  ${!P&&!cfg.school.principalPhone?`<div class="note-box" style="margin-bottom:12px">Add the Principal’s WhatsApp number in <b>Settings › School details</b> to send her approval messages.</div>`:''}
+     :wait.length>1?`<div class="row" style="margin-bottom:12px"><a class="btn" href="${principalWA(wait)}" target="_blank" rel="noopener" data-sendall>Send all ${wait.length} to Principal on WhatsApp</a></div>`:''}
+  
   ${wait.length?wait.map(card).join(''):`<div class="panel empty">Nothing waiting for approval.</div>`}
   ${done.length?`<div class="panel" style="--dot:var(--blue)"><h3>Recent decisions</h3><div class="tbl"><table><thead><tr><th>Date</th><th>Child</th><th>Decision</th><th>Remarks</th><th>Now</th></tr></thead><tbody>${done.map(p=>`<tr ${P?'':`class="click" data-open="${p.id}"`}><td>${fmtD(p.principal.date)}</td><td><b>${esc(p.child.name||'')}</b></td><td><span class="chip ${p.principal.decision==='Not approved'?'red':p.principal.decision==='Approved'?'ok':'warn'}">${esc(p.principal.decision)}</span></td><td class="small">${esc(p.principal.remarks||'')}</td><td class="small">${esc(shownStatus(p))}</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
 }
 async function sendToPrincipal(id){
   const p=plans.find(x=>x.id===id);if(!p)return;
-  const url=principalWA([p]);if(!url){flash('Add the Principal’s WhatsApp number in Settings › School details first');return}
+  const url=principalWA([p]);
   window.open(url,'_blank','noopener');
   const doc=clone(p);doc.sentToPrincipal={at:new Date().toISOString(),by:adminName()||'Admin'};
   doc.history=[...(doc.history||[]),{at:doc.sentToPrincipal.at,what:'Sent to Principal for approval',by:doc.sentToPrincipal.by}];
@@ -724,14 +724,14 @@ function renderResult(){
 }
 
 /* ---------- printable documents ---------- */
-const DOC_CSS=`.doc{font:10.5pt/1.5 Arial,Helvetica,sans-serif;color:#1b2a3d;background:#fff;width:100%;max-width:672px;margin:0;padding:2px 2px}
-.doc *{box-sizing:border-box}.doc h1{font-size:15pt;margin:0;color:#1a3b5e}.doc h2{font-size:11pt;margin:18px 0 6px;color:#d23f37;page-break-after:avoid}
-.doc table{border-collapse:collapse;width:100%;font-size:9.5pt;border:1.4px solid #44546a;table-layout:fixed}.doc td,.doc th{overflow-wrap:break-word;word-break:normal;hyphens:manual}.doc{overflow-wrap:break-word}.doc td,.doc th{border:1px solid #8c97a7;padding:5px 8px;text-align:left;vertical-align:top}.doc th{background:#e6ecf4;color:#1b2a3d;white-space:normal;letter-spacing:.02em;font-size:8.3pt;text-transform:uppercase}
+const DOC_CSS=`.doc{font:9.5pt/1.5 Arial,Helvetica,sans-serif;color:#1b2a3d;background:#fff;width:100%;max-width:672px;margin:0;padding:2px 2px}
+.doc *{box-sizing:border-box}.doc h1{font-size:14pt;margin:0;color:#1a3b5e}.doc h2{font-size:10pt;margin:18px 0 6px;color:#d23f37;page-break-after:avoid}
+.doc table{border-collapse:collapse;width:100%;border:1.4px solid #44546a;table-layout:fixed;font-size:8.5pt}.doc td,.doc th{overflow-wrap:break-word;word-break:normal;hyphens:manual}.doc{overflow-wrap:break-word}.doc td,.doc th{border:1px solid #8c97a7;padding:5px 8px;text-align:left;vertical-align:top}.doc th{background:#e6ecf4;color:#1b2a3d;white-space:normal;letter-spacing:.02em;font-size:7.6pt;text-transform:uppercase}
 .doc tr{page-break-inside:avoid}.doc p{page-break-inside:avoid}.doc .r{text-align:right}.doc .hd{display:flex;gap:14px;align-items:center;border-bottom:3px solid #1a3b5e;padding-bottom:10px;margin-bottom:14px}
-.doc .hd img{width:64px;height:64px}.doc .hd small{display:block;font-size:8pt;color:#555}.doc .title{font-size:13pt;font-weight:bold;margin:4px 0 8px;color:#1b2a3d}
+.doc .hd img{width:64px;height:64px}.doc .hd small{display:block;font-size:8pt;color:#555}.doc .title{font-size:12pt;font-weight:bold;margin:4px 0 8px;color:#1b2a3d}
 .doc .bx{display:inline-block;width:11px;height:11px;border:1px solid #333;margin:0 5px 0 0;vertical-align:-1px}.doc .bx.on{background:#1a3b5e}.doc .opt{display:inline-block;margin-right:14px;white-space:normal;max-width:100%}
-.doc .sig{display:flex;gap:40px;margin-top:34px;page-break-inside:avoid}.doc .sig div{flex:1;border-top:1px solid #333;padding-top:6px;font-size:9.5pt;min-height:70px}
-.doc ol{padding-left:26px;margin:4px 0}.doc .pb{page-break-before:always;height:0}.doc .copy{float:right;border:1.5px solid #d23f37;color:#d23f37;font-weight:bold;font-size:9pt;padding:3px 10px;border-radius:4px;letter-spacing:.05em;margin-top:6px}.doc .office{margin-top:16px;border:2px solid #1a3b5e;border-radius:8px;overflow:hidden;page-break-inside:avoid}.doc .office .oh{background:#1a3b5e;color:#fff;font-weight:bold;padding:6px 10px;font-size:10.5pt}.doc .office table td{border-color:#8c97a7}.doc .office tr:first-child td{border-top:0}.doc .office td:first-child{border-left:0}.doc .office td:last-child{border-right:0}.doc .office tr:last-child td{border-bottom:0}.doc ol li{margin-bottom:5px}.doc .tag{font-size:8pt;color:#666}.doc .v{font-weight:bold}.doc .blank{height:24px}`;
+.doc .sig{display:flex;gap:40px;margin-top:34px;page-break-inside:avoid}.doc .sig div{flex:1;border-top:1px solid #333;padding-top:6px;font-size:8.5pt;min-height:70px}
+.doc ol{padding-left:26px;margin:4px 0}.doc .pb{page-break-before:always;height:0}.doc .copy{float:right;border:1.5px solid #d23f37;color:#d23f37;font-weight:bold;font-size:9pt;padding:3px 10px;border-radius:4px;letter-spacing:.05em;margin-top:6px}.doc .office{margin-top:16px;border:2px solid #1a3b5e;border-radius:8px;overflow:hidden;page-break-inside:avoid}.doc .office .oh{background:#1a3b5e;color:#fff;font-weight:bold;padding:6px 10px;font-size:9.5pt}.doc .sigl{display:flex;gap:24px;margin-top:34px}.doc .sigl>div{flex:1;border-top:1px solid #333;padding-top:3px}.doc .office table td{border-color:#8c97a7}.doc .office tr:first-child td{border-top:0}.doc .office td:first-child{border-left:0}.doc .office td:last-child{border-right:0}.doc .office tr:last-child td{border-bottom:0}.doc ol li{margin-bottom:5px}.doc .tag{font-size:7.5pt;color:#666}.doc .v{font-weight:bold}.doc .blank{height:24px}`;
 function docHead(title){const s=cfg.school;return `<div class="hd"><img src="${LOGO}" alt=""><div><h1>${esc(s.name)}</h1><small>${esc(s.company)}<br>${esc(s.address)}<br>${esc(s.phone)} · ${esc(s.email)}</small></div></div><div class="title">${title}</div>`}
 const val=v=>v?`<span class="v">${esc(v)}</span>`:'';
 const bx=(on,l)=>`<span class="opt"><span class="bx ${on?'on':''}"></span>${l}</span>`;
@@ -837,14 +837,17 @@ function packDoc(p){
   const disc=[...(c.discounts||[]).map(d=>(d.label||'Discount')+(+d.pct?' '+d.pct+'%':' RM'+d.amt)),...(c.dumc?['DUMC Staff (semester fee only)']:[])].join(', ')||(c.noDiscount?'None':'');
   const box=l=>`<span class="opt"><span class="bx${(p.principal||{}).decision===l?' on':''}"></span>${l}</span>`;
   return `<div class="doc">${docHead('Instalment Agreement Pack · '+esc(p.child.name||'')+' · '+cfg.year)}
-  <p class="tag" style="font-size:9pt">Part 1: request details · Part 2: fee breakdown for the Principal’s approval · Part 3: agreement (parent’s copy and school’s copy).</p>
+  <p class="tag" style="font-size:9pt">Part 1: request details · Part 2: fee breakdown and schedule · Part 3: agreement terms, with one signature section at the end.</p>
   <h2>Part 1 · Request details</h2><table>${row('Parent / guardian',p.parent.name)}${row('IC / passport no.',p.parent.ic)}${row('Relationship',p.parent.relation)}${row('Mobile / email',[p.parent.phone,p.parent.email].filter(Boolean).join(' / '))}${row('Home address',p.parent.address)}${row('Second parent',[p.parent.name2,p.parent.phone2].filter(Boolean).join(' · '))}${row('Child’s name',p.child.name)}${row('Date of birth',p.child.dob?fmtD(p.child.dob):'')}${row('Student',(c.student||p.child.newStudent||'New')+' student')}${row('Siblings at TJC',p.child.siblings)}${row('Age group / programme',c.age+' · '+pr.name)}${row('Start date',fmtD(c.enrolDate))}${row('Holiday care',{none:'None',annual:'Annual',weekly:'Weekly'}[c.holiday]||'')}${row('Preferred arrangement',p.preferred)}${row('Reason for request',p.reason)}${row('Request date',fmtD(p.requestDate))}${row('Discounts',disc)}</table>
-  <div class="pb"></div>
-  <h2 style="margin-top:0">Part 2 · Fee breakdown and instalment schedule</h2>${breakdownBlock(clone(p))}
-  <div class="office" style="margin-top:16px"><div class="oh">PRINCIPAL’S APPROVAL</div><table><tr><td style="width:36%;vertical-align:top">Decision</td><td><div style="margin:2px 0 8px">${box('Approved')}${box('Approved with changes')}${box('Not approved')}</div><div class="tag">Remarks / conditions:</div><div style="min-height:56px;padding:4px 0">${esc((p.principal||{}).remarks||'')}</div><div style="display:flex;gap:24px"><div style="flex:1;border-top:1px solid #333;padding-top:3px" class="tag">Principal’s signature${p.principal.name||s.principal?' · '+esc(p.principal.name||s.principal):''}</div><div style="flex:1;border-top:1px solid #333;padding-top:3px" class="tag">Date${p.principal.date?' · '+fmtD(p.principal.date):''}</div></div></td></tr><tr><td>Prepared by (Admin)</td><td class="blank"></td></tr></table></div>
-  
-  <div class="pb"></div>${agreementDoc(p,'PARENT’S COPY')}
-  <div class="pb"></div>${agreementDoc(p,'SCHOOL’S COPY')}</div>`;
+  <h2 style="margin-top:22px">Part 2 · Fee breakdown and instalment schedule</h2>${breakdownBlock(clone(p))}
+  <h2 style="margin-top:22px">Part 3 · Agreement</h2>
+  <p>${esc(fillT(cfg.remarks.agreementIntro))}</p>
+  <h2>Terms</h2><ol>${(cfg.remarks.clauses||[]).filter(x=>String(x).trim()).map(x=>`<li>${esc(fillT(x))}</li>`).join('')}</ol>
+  <div class="office" style="margin-top:20px"><div class="oh">SIGNATURES &amp; APPROVAL</div><table>
+  <tr><td style="width:30%">Parent / guardian<div class="tag">I agree to the fees, schedule and terms above.</div></td><td><div class="sigl"><div><span class="tag">Signature</span></div><div><span class="tag">Date</span>${p.parentSign&&p.parentSign.date?' '+fmtD(p.parentSign.date):''}</div></div><div class="tag" style="margin-top:4px">Name: <b>${esc((p.parentSign&&p.parentSign.name)||p.parent.name||'')}</b> · IC: <b>${esc(p.parent.ic||'')}</b></div></td></tr>
+  <tr><td>Principal’s approval</td><td><div style="margin:0 0 6px">${box('Approved')}${box('Approved with changes')}${box('Not approved')}</div><div class="tag">Remarks / conditions: ${esc((p.principal||{}).remarks||'')}</div><div style="min-height:${(p.principal||{}).remarks?10:30}px"></div><div class="sigl"><div><span class="tag">Signature</span></div><div><span class="tag">Date</span>${p.principal&&p.principal.date?' '+fmtD(p.principal.date):''}</div></div><div class="tag" style="margin-top:4px">Name: <b>${esc((p.principal&&p.principal.name)||s.principal||'')}</b></div></td></tr>
+  <tr><td>Prepared by (Admin)</td><td><div class="sigl"><div><span class="tag">Name</span></div><div><span class="tag">School stamp</span></div></div></td></tr>
+  </table></div></div>`;
 }
 function docFor(kind,p){return kind==='pack'?packDoc(p):kind==='agree'?agreementDoc(p):kind==='form'?formDoc(p):kind==='statement'?statementDoc(p):quoteDoc(p)}
 function docName(kind,p){const who=p&&p.child&&p.child.name?' - '+p.child.name.replace(/[^\w\s-]/g,'').trim():'';return ({pack:'TJC Instalment Agreement Pack',agree:'TJC Instalment Agreement',form:'TJC Instalment Application Form',quote:'TJC Fee Breakdown',statement:'TJC Instalment Statement'}[kind])+' '+viewYear+(p?who:' (blank)')}
@@ -1059,7 +1062,7 @@ function viewSettings(){
   <details style="margin-top:12px"><summary class="small muted" style="cursor:pointer">Fill-in words you can use</summary><p class="small muted">${PLACEHOLDERS.split(' ').map(x=>`<code>${x}</code>`).join(' ')} are replaced with the school’s details and this year’s rules when printed.</p></details>
   </div>
 
-  <div class="panel" id="s-school" style="--dot:var(--red)"><h3>School details</h3><div class="fields">${[['name','School name'],['company','Company'],['principal','Principal’s name'],['principalPhone','Principal’s WhatsApp number (for approval messages)'],['phone','Phone'],['email','Email'],['address','Address'],['bank','Payment instructions'],['parentLink','Parent form link (leave blank to use form.html in the same folder)'],['feeSheet','Fee structure Google Sheet link'],['recordsSheet','Records Google Sheet link (TJC Instalments, filled in automatically after the Apps Script update)']].map(([k,l])=>`<label class="f ${['address','bank','email','parentLink','feeSheet'].includes(k)?'wide':''}">${l}${k==='bank'||k==='address'?`<textarea data-c="school.${k}">${esc(c.school[k])}</textarea>`:`<input data-c="school.${k}" value="${esc(c.school[k])}">`}</label>`).join('')}</div></div>
+  <div class="panel" id="s-school" style="--dot:var(--red)"><h3>School details</h3><div class="fields">${[['name','School name'],['company','Company'],['principal','Principal’s name'],['phone','Phone'],['email','Email'],['address','Address'],['bank','Payment instructions'],['parentLink','Parent form link (leave blank to use form.html in the same folder)'],['feeSheet','Fee structure Google Sheet link'],['recordsSheet','Records Google Sheet link (TJC Instalments, filled in automatically after the Apps Script update)']].map(([k,l])=>`<label class="f ${['address','bank','email','parentLink','feeSheet'].includes(k)?'wide':''}">${l}${k==='bank'||k==='address'?`<textarea data-c="school.${k}">${esc(c.school[k])}</textarea>`:`<input data-c="school.${k}" value="${esc(c.school[k])}">`}</label>`).join('')}</div></div>
   ${backupPanel()}
   ${accessPanel()}
   <div class="row" style="justify-content:flex-end"><button class="btn" data-cfgreset>Undo changes</button><button class="btn primary" data-cfgsave>Save settings</button></div>
