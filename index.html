@@ -99,6 +99,7 @@ details summary::marker{color:var(--muted)}
 .lo-p .pn{font-style:normal}.lo-p.off .pn{color:var(--muted);text-decoration:line-through}
 .lo-p select{width:auto;padding:3px 8px;font-size:13px}
 .lo-adj{margin:4px 0 2px 28px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px}@media (max-width:520px){.lo-adj{grid-template-columns:minmax(0,1fr)}}
+[id^="grp-"],#reqPanel{scroll-margin-top:140px}
 .nav-badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--red,#d23f37);color:#fff;font-size:11px;line-height:18px;text-align:center;margin-left:4px}
 .ap-card{margin-bottom:14px}.ap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 16px;margin-top:12px}.ap-l{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .ap-terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:12px}.ap-t{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;justify-content:space-between;gap:8px}.ap-t.tot{border-color:var(--navy);background:var(--navy);color:#fff}
@@ -393,7 +394,7 @@ function instState(i,today){today=today||todayISO();if(i.paid)return['paid','Pai
 let repMonth=new Date().getMonth()+1,configs={},viewYear=(()=>{try{return +localStorage.getItem('tjcYear')||0}catch(e){return 0}})()||Math.max(2027,new Date().getFullYear());
 if(viewYear<Math.max(2026,new Date().getFullYear()-1))viewYear=new Date().getFullYear();
 let apiUrl=(()=>{try{return API_URL||localStorage.getItem('tjcApi')||''}catch(e){return API_URL}})(),pin=(()=>{try{return localStorage.getItem('tjcPin')||''}catch(e){return ''}})(),requests=[],loginErr='',lastBackup='',LIVE_FROM_SRV=0,
-  editTerms=new Set(),adjOpen=new Set(),cfgReady=false,plansReady=false,maintDone=false,archiveCache=null,archYear=null,archOpen=null,backupsList=null,backupBusy=false,restoreArm=null,upState='',openRemark=null,cfg=clone(DEFAULT),plans=[],view='dash',draft=null,saved=null,cfgDraft=null,ready=false,storeOK=true,planFilter='current';
+  editTerms=new Set(),adjOpen=new Set(),cfgReady=false,plansReady=false,maintDone=false,archiveCache=null,archYear=null,archOpen=null,backupsList=null,backupBusy=false,restoreArm=null,upState='',openRemark=null,cfg=clone(DEFAULT),plans=[],view='dash',draft=null,saved=null,cfgDraft=null,ready=false,storeOK=true,planFilter='current',recView='status',recMonth='';
 const blankPlan=()=>({id:'',year:viewYear,status:'Requested',requestDate:todayISO(),
   parent:{name:'',ic:'',relation:'Mother',phone:'',email:'',address:'',name2:'',phone2:''},
   child:{name:'',dob:'',siblings:'',newStudent:'New'},reason:'',preferred:'',
@@ -590,15 +591,33 @@ function viewDash(){
 /* ---------- records ---------- */
 function viewPlans(){
   const chipC={Active:'ok',Completed:'blue',Ended:'',Declined:'red',Withdrawn:'red',Requested:'warn','Breakdown ready':'warn','Principal signed':'blue'};
-  let list=[...yearPlans()].sort((a,b)=>(b.updated||'')>(a.updated||'')?1:-1);
-  if(planFilter==='current')list=list.filter(p=>!['Completed','Declined','Withdrawn'].includes(shownStatus(p)));
-  if(planFilter==='past')list=list.filter(p=>['Completed','Declined','Withdrawn'].includes(shownStatus(p)));
+  const rDate=p=>subDay(p.requestDate||(p.history&&p.history[0]&&p.history[0].at));
+  const all=[...yearPlans()];
+  const months=[...new Set([...all.map(rDate),...requests.map(r=>subDay(r.submittedAt))].filter(Boolean).map(d=>d.slice(0,7)))].sort().reverse();
+  if(recMonth&&!months.includes(recMonth))recMonth='';
+  const inM=d=>!recMonth||String(d||'').startsWith(recMonth);
+  const mLabel=m=>MON[+m.slice(5)-1]+' '+m.slice(0,4);
+  let list=all.filter(p=>inM(rDate(p))).sort((a,b)=>(b.updated||'')>(a.updated||'')?1:-1);
+  if(recView==='list'&&planFilter==='current')list=list.filter(p=>!['Completed','Declined','Withdrawn'].includes(shownStatus(p)));
+  if(recView==='list'&&planFilter==='past')list=list.filter(p=>['Completed','Declined','Withdrawn'].includes(shownStatus(p)));
+  const row=p=>{const a=allInst(p),st=shownStatus(p);
+    return `<tr class="click" data-open="${p.id}"><td><b>${esc(p.child.name||'Unnamed')}</b>${p.form&&p.form.url?' <span class="chip blue">Form</span>':''}<div class="small muted">${esc(p.calc.age)} · ${esc(p.parent.name)}</div></td><td>${fmtD(rDate(p))}</td><td>${esc(progOf(cfg,p.calc.program).name)}</td>${recView==='list'?`<td><span class="chip ${chipC[st]||''}">${st}</span></td>`:''}<td>${fmtD(a[0]?.due)}</td><td>${fmtD(a[a.length-1]?.due)}</td><td class="num">${a.filter(i=>i.paid).length} / ${a.length}</td><td class="num">${rm(compute(cfg,p.calc).year)}</td></tr>`};
+  const head=`<thead><tr><th>Child</th><th>Requested</th><th>Programme</th>${recView==='list'?'<th>Status</th>':''}<th>Start</th><th>End</th><th class="num">Paid</th><th class="num">${cfg.year} total</th></tr></thead>`;
+  const newN=requests.filter(r=>inM(subDay(r.submittedAt))).length;
+  const ORDER=['Requested','Breakdown ready','Principal signed','Active','Completed','Ended','Declined','Withdrawn'];
+  const groups=ORDER.map(k=>[k,list.filter(p=>shownStatus(p)===k).sort((a,b)=>rDate(a)<rDate(b)?1:-1)]);
+  const tiles=`<div class="sub-tiles" style="margin-bottom:14px"><a class="sub-tile ${newN?'':'zero'}" href="#reqPanel" style="text-decoration:none;color:inherit"><span class="chip red">New from parents</span><b>${newN}</b></a>${groups.filter(([k,L])=>L.length||k!=='Ended').map(([k,L])=>`<a class="sub-tile ${L.length?'':'zero'}" href="#grp-${k.replace(/\W+/g,'-')}" style="text-decoration:none;color:inherit"><span class="chip ${chipC[k]||''}">${k}</span><b>${L.length}</b></a>`).join('')}<div class="sub-tile tot"><span class="small"><b style="font-size:13px">Total</b><br>${recMonth?mLabel(recMonth):'All months'}</span><b>${list.length+newN}</b></div></div>`;
+  const body=recView==='status'
+    ?(list.length?groups.filter(([k,L])=>L.length).map(([k,L])=>`<div class="panel" id="grp-${k.replace(/\W+/g,'-')}" style="margin-bottom:14px"><h3 style="margin:0 0 10px"><span class="chip ${chipC[k]||''}" style="font-size:14px">${k}</span> <span class="muted" style="font-weight:700">${L.length}</span></h3><div class="tbl"><table>${head}<tbody>${L.map(row).join('')}</tbody></table></div></div>`).join('')
+      :`<div class="panel"><div class="empty">No records requested in ${recMonth?mLabel(recMonth):'this school year'} yet.</div></div>`)
+    :`<div class="panel">${list.length?`<div class="tbl"><table>${head}<tbody>${list.map(row).join('')}</tbody></table></div>`
+      :`<div class="empty">${planFilter==='past'?'No past records yet.':'<b>No instalment requests yet.</b><br>When a parent hands in the application form, choose <b>New instalment request</b> to key it in.'}</div>`}</div>`;
   return `${copyBanner()}<div class="spread"><div><h1>Instalment Records · ${viewYear}</h1><p class="sub">Every child who asked for or is on an instalment plan this school year, with start and end dates and a history of changes. Switch the year at the top to see other years.</p></div><div class="row"><button class="btn" data-go="forms">Share parent link</button><button class="btn" data-newform>Upload a parent’s form</button><button class="btn red" data-new>+ New instalment request</button></div></div>
-  ${requestsPanel()}
-  <div class="row" style="margin-bottom:12px"><div class="seg" role="group" aria-label="Filter">${[['current','Current'],['past','Past'],['all','All']].map(([k,l])=>`<button data-filter="${k}" aria-pressed="${planFilter===k}">${l}</button>`).join('')}</div></div>
-  <div class="panel">${list.length?`<div class="tbl"><table><thead><tr><th>Child</th><th>Programme</th><th>Status</th><th>Start</th><th>End</th><th class="num">Paid</th><th class="num">${cfg.year} total</th></tr></thead><tbody>${list.map(p=>{const a=allInst(p),st=shownStatus(p);
-    return `<tr class="click" data-open="${p.id}"><td><b>${esc(p.child.name||'Unnamed')}</b>${p.form&&p.form.url?' <span class="chip blue">Form</span>':''}<div class="small muted">${esc(p.calc.age)} · ${esc(p.parent.name)}</div></td><td>${esc(progOf(cfg,p.calc.program).name)}</td><td><span class="chip ${chipC[st]||''}">${st}</span></td><td>${fmtD(a[0]?.due)}</td><td>${fmtD(a[a.length-1]?.due)}</td><td class="num">${a.filter(i=>i.paid).length} / ${a.length}</td><td class="num">${rm(compute(cfg,p.calc).year)}</td></tr>`}).join('')}</tbody></table></div>`
-  :`<div class="empty">${planFilter==='past'?'No past records yet.':'<b>No instalment requests yet.</b><br>When a parent hands in the application form, choose <b>New instalment request</b> to key it in.'}</div>`}</div>`;
+  <div id="reqPanel">${requestsPanel()}</div>
+  <div class="row" style="margin-bottom:12px;gap:10px 16px"><div class="seg" role="group" aria-label="View">${[['status','By status'],['list','List']].map(([k,l])=>`<button data-recview="${k}" aria-pressed="${recView===k}">${l}</button>`).join('')}</div>
+  <label class="row small" style="gap:6px;font-weight:700">Month requested <select id="recMonth" style="width:auto"><option value="">All months</option>${months.map(m=>`<option value="${m}" ${recMonth===m?'selected':''}>${mLabel(m)}</option>`).join('')}</select></label>
+  ${recView==='list'?`<div class="seg" role="group" aria-label="Filter">${[['current','Current'],['past','Past'],['all','All']].map(([k,l])=>`<button data-filter="${k}" aria-pressed="${planFilter===k}">${l}</button>`).join('')}</div>`:''}</div>
+  ${recView==='status'?tiles:''}${body}`;
 }
 
 /* ---------- editor ---------- */
@@ -800,7 +819,7 @@ function packDoc(p){
   <div class="pb"></div>
   <h2 style="margin-top:0">Part 2 · Fee breakdown and instalment schedule</h2>${breakdownBlock(clone(p))}
   <div class="office" style="margin-top:16px"><div class="oh">PRINCIPAL’S APPROVAL</div><table><tr><td style="width:36%;vertical-align:top">Decision</td><td><div style="margin:2px 0 8px">${box('Approved')}${box('Approved with changes')}${box('Not approved')}</div><div class="tag">Remarks / conditions:</div><div style="min-height:56px;padding:4px 0">${esc((p.principal||{}).remarks||'')}</div><div style="display:flex;gap:24px"><div style="flex:1;border-top:1px solid #333;padding-top:3px" class="tag">Principal’s signature${p.principal.name||s.principal?' · '+esc(p.principal.name||s.principal):''}</div><div style="flex:1;border-top:1px solid #333;padding-top:3px" class="tag">Date${p.principal.date?' · '+fmtD(p.principal.date):''}</div></div></td></tr><tr><td>Prepared by (Admin)</td><td class="blank"></td></tr></table></div>
-  <h2>Record history</h2><table><tr><th style="width:150px">Date &amp; time</th><th>Change</th><th style="width:110px">By</th></tr>${[...(p.history||[])].map(h=>`<tr><td>${fmtDT(h.at)}</td><td>${esc(h.what)}</td><td>${esc(h.by||'')}</td></tr>`).join('')||'<tr><td colspan="3">No history yet.</td></tr>'}</table>
+  
   <div class="pb"></div>${agreementDoc(p,'PARENT’S COPY')}
   <div class="pb"></div>${agreementDoc(p,'SCHOOL’S COPY')}</div>`;
 }
@@ -1150,6 +1169,7 @@ document.addEventListener('click',async e=>{
   if(d.new!==undefined){upState='';draft=blankPlan();saved=null;view='edit';render();window.scrollTo(0,0);return}
   if(d.back!==undefined){view='plans';render();return}
   if(d.filter){planFilter=d.filter;render();return}
+  if(d.recview){recView=d.recview;render();return}
   if(d.paid1){e.stopPropagation();const[id,ti,k]=d.paid1.split('|');t.disabled=true;await quickPaid(id,ti,+k);return}
   if(d.subp){setSubPreset(d.subp);render();return}
   if(d.subxl!==undefined){await downloadSubsExcel(t);return}
@@ -1202,6 +1222,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='apiI
 document.addEventListener('change',e=>{
   const el=e.target,d=el.dataset;
   if(el.id==='subFrom'||el.id==='subTo'){if(el.id==='subFrom')subFrom=el.value||'0001-01-01';else subTo=el.value||'9999-12-31';if(subFrom>subTo){const x=subFrom;subFrom=subTo;subTo=x}render();return}
+  if(el.id==='recMonth'){recMonth=el.value;render();return}
   if(el.id==='subSort'){subSort=el.value;render();return}
   if(el.id==='adminName'){try{localStorage.setItem('tjcAdmin',el.value.trim())}catch(e){window.__admin=el.value.trim()}return}
   if(el.id==='formFile'){handleUpload(el.files&&el.files[0]);return}
