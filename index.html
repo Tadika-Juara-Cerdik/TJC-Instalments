@@ -112,6 +112,17 @@ details summary::marker{color:var(--muted)}
 .pdfv-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}.pdfv-bar b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--navy)}
 .pdfv iframe{flex:1;border:0;width:100%;background:#525659}
 @media(max-width:600px){.pdfv{padding:0}.pdfv-box{border-radius:0;height:100%}.pdfv-bar{flex-wrap:wrap}.pdfv-bar b{flex:1 1 100%}}
+.set-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 18px}
+.set-tabs button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:1.5px solid var(--line);background:#fff;border-radius:14px;padding:10px 12px;cursor:pointer;font:inherit;color:var(--ink,#1b2a3d)}
+.set-tabs button b{font-size:14px;color:var(--navy)}.set-tabs button span{font-size:12px;color:var(--muted)}
+.set-tabs button[aria-selected="true"]{background:var(--navy);border-color:var(--navy)}.set-tabs button[aria-selected="true"] b,.set-tabs button[aria-selected="true"] span{color:#fff}
+.set-stack>[hidden]{display:none!important}
+.fi{padding:0!important;overflow:hidden}.fi>*:not(.fi-sum){margin-left:14px;margin-right:14px}.fi:not(.open)>*:not(.fi-sum){display:none!important}.fi.open{padding-bottom:12px!important;border-color:var(--navy)!important}
+.fi-sum{display:flex;align-items:center;gap:14px;width:100%;background:none;border:0;padding:12px 14px;cursor:pointer;font:inherit;text-align:left;flex-wrap:wrap}.fi-sum:hover{background:#faf7f1}
+.fi-sum b{flex:1 1 200px;color:var(--navy);font-size:15px}.fi-chg{flex:0 0 auto;font-size:13px;color:var(--muted);min-width:150px}
+.fi-amt{display:flex;gap:6px;flex-wrap:wrap}.fi-amt i{font-style:normal;font-size:11px;color:var(--muted);background:#f4efe6;border-radius:8px;padding:3px 7px}.fi-amt em{font-style:normal;font-weight:800;color:var(--navy);margin-left:4px;font-size:12px}
+.fi-chev{font-size:12px;font-weight:800;color:var(--navy);margin-left:auto}.fi.open .fi-sum{border-bottom:1px dashed var(--line);margin-bottom:12px}
+.pa-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .pa-card{margin-bottom:16px}.pa-head{display:flex;gap:14px;align-items:center}.pa-name{font:800 20px/1.2 var(--f-display);color:var(--navy)}.pa-total{margin-left:auto;text-align:right;display:flex;flex-direction:column}.pa-total b{font-size:20px;color:var(--navy)}
 .pa-detail{margin-top:10px;border-top:1px dashed var(--line);padding-top:4px}.pa-step{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
 .pa-me{margin:0 0 14px}.sigpad{position:relative;border:2px dashed var(--line);border-radius:12px;background:#fff;max-width:600px}.sigpad canvas{display:block;width:100%;height:auto;aspect-ratio:10/3;touch-action:none;cursor:crosshair}
@@ -507,7 +518,7 @@ async function savePlan(quiet){
   flash(quiet?'Updating…':'Saving… please wait',true);busy(true);
   try{const rq=p.requestId;delete doc.requestId;await api('savePlan',{plan:doc,requestId:rq||''});delete p.requestId;if(rq)requests=requests.filter(r=>r.id!==rq);const i=plans.findIndex(x=>x.id===doc.id);if(i>=0)plans[i]=clone(doc);else plans.push(clone(doc));saved=clone(doc);flash(quiet?'Marked paid':'Saved');busy(false);syncOverview();if(quiet)render();else rerenderEditor()}catch(e){busy(false);p.history.pop();if(e.code!=='wrong_pin')flash('Could not save: '+(e.message||e.code||'no connection'))}
 }
-async function saveCfg(c){
+async function saveCfg(c){syncOverview(6000);
   const d=clone(c);d.year=viewYear;delete d.copiedFrom;configs[viewYear]=d;applyYear();
   flash('Saving settings… please wait',true);busy(true,'Saving…');
   try{await api('saveConfig',{year:viewYear,cfg:d});busy(false);flash(viewYear+' settings saved');cfgDraft=clone(cfg);rerenderSettings()}catch(e){busy(false);if(e.code!=='wrong_pin')flash('Could not save: '+(e.message||e.code||'no connection'))}
@@ -525,7 +536,21 @@ function overviewRows(){
   const order={'New from parents':0,'Requested':1,'Breakdown ready':2,'Principal signed':3,'Active':4,'Completed':5,'Ended':6,'Declined':7,'Withdrawn':8};
   return [...reqs,...recs].sort((a,b)=>(order[a[5]]??9)-(order[b[5]]??9)||String(b[6]).localeCompare(String(a[6])));
 }
-function syncOverview(delay){if(isPrincipal())return;clearTimeout(ovTimer);ovTimer=setTimeout(async()=>{if(!ready||isPrincipal())return;try{await api('overview',{rows:overviewRows()});try{localStorage.setItem('tjcOvAt',String(Date.now()))}catch(e){}}catch(e){}},delay==null?2500:delay)}
+function paymentRows(){const today=todayISO(),out=[];
+  plans.forEach(p=>withYearCfg(planYear(p),()=>{const r=compute(cfg,p.calc);syncInst(cfg,p,r);const st=shownStatus(p);if(['Declined','Withdrawn'].includes(st))return;
+    allInst(p).forEach((i,n)=>{const t=r.terms.find(x=>x.ti===i.ti);out.push([p.child.name||'',progOf(cfg,p.calc.program).name,st,cfg.terms[i.ti].name,(i.k+1)+' of '+i.n,i.due,i.amt,i.paid?'Yes':(i.due<today&&st==='Active'?'Overdue':'No'),compTxt(instComp(t,p.inst[i.ti],i.k)),p.id])})}));
+  return out.sort((a,b)=>String(a[5]).localeCompare(String(b[5]))||String(a[0]).localeCompare(String(b[0])))}
+function settingsRows(){const c=cfg,S=c.school,ages=c.ages||[],M=k=>MON[k-1];const rows=[{_head:['Section','Item','Details',...ages]}],add=(...a)=>rows.push(a);
+  [['name','School'],['company','Company'],['address','Address'],['phone','Phone'],['email','Email'],['principal','Principal'],['bank','Payment details']].forEach(([k,l])=>add('School',l,S[k]||''));
+  add('Year','School year',String(c.year));add('Year','Instalment due day','Day '+c.dueDay+' of the month');
+  c.terms.forEach(t=>add('Terms',t.name,t.months.map(M).join(', ')+' · invoiced in '+M(t.invoice)+' · up to '+(t.months.length>=4?3:2)+' instalments'));
+  c.programs.forEach(pr=>add('Programmes',pr.name,'Initial payment RM '+(+pr.deposit||0).toLocaleString('en-MY',{minimumFractionDigits:2})));
+  const fq={once:'Once a year',term:'Per term',week:'Per week'};
+  c.items.forEach(it=>add('Fees',it.name,[fq[it.freq]||it.freq,it.prorate?'prorated':'',it.disc?'discountable':'',it.opt?('optional ('+it.opt+')'):'',(it.programs||[]).length<c.programs.length?'only '+(it.programs||[]).map(id=>(c.programs.find(x=>x.id===id)||{}).name||id).join(', '):''].filter(Boolean).join(' · ')+((it.parts||[]).length?' · includes '+it.parts.map(pt=>pt.name+(pt.qty>1?' ×'+pt.qty:'')+' RM'+pt.amt).join(', '):''),...ages.map(a=>+(it.amt||{})[a]||0)));
+  (c.discounts||[]).forEach(d=>add('Discounts',d.label||'Discount',(+d.pct?d.pct+'%':'RM '+(d.amt||0))+(d.on?' on '+((c.items.find(x=>x.id===d.on)||{}).name||d.on):' on discountable fees')));
+  if(c.late)add('Late payment','Late fee','RM '+c.late.flat+' or '+c.late.pct+'% (whichever is higher) after '+c.late.grace+' days · may cancel after '+c.late.cancel+' days');
+  return rows}
+function syncOverview(delay){if(isPrincipal())return;clearTimeout(ovTimer);ovTimer=setTimeout(async()=>{if(!ready||isPrincipal())return;try{await api('overview',{rows:overviewRows(),payments:paymentRows(),settings:settingsRows(),settingsYear:cfg.year});try{localStorage.setItem('tjcOvAt',String(Date.now()))}catch(e){}}catch(e){}},delay==null?2500:delay)}
 /* ---------- Notifications for the office ---------- */
 function seenAt(){try{let v=localStorage.getItem('tjcSeenDec');if(!v){v=new Date().toISOString();localStorage.setItem('tjcSeenDec',v)}return v}catch(e){return ''}}
 function decisionsAll(){return plans.filter(p=>p.principal&&p.principal.at&&p.principal.decision).sort((a,b)=>a.principal.at<b.principal.at?1:-1)}
@@ -573,6 +598,9 @@ function apSummary(p){
   });
 }
 function discTxt(d){const it=d.on?cfg.items.find(x=>x.id===d.on):null;return (d.label||'Discount')+(+d.pct?' '+d.pct+'%':' RM'+(d.amt||0))+(it?' on '+it.name:'')}
+function viewMe(){return `<h1>My settings</h1><p class="sub">Your name goes on each approval and on the agreement pack.</p>
+  <div class="panel" style="--dot:var(--navy);max-width:560px"><h3>Your name</h3><div class="row" style="flex-wrap:nowrap"><input id="meName" value="${esc(principalName())}" placeholder="e.g. Ms. Rachel" style="flex:1;min-width:0"><button class="btn" data-mename>Save</button></div><p class="small muted" style="margin:8px 0 0">Saved on this device.</p></div>
+  <div class="panel" style="--dot:var(--sun);max-width:560px"><h3>Change your password</h3><div class="row" style="flex-wrap:nowrap"><input id="mePin" type="password" autocomplete="new-password" placeholder="New password (at least 4 characters)" style="flex:1;min-width:0"><button class="btn" data-mepin>Change</button></div><p class="small muted" style="margin:8px 0 0">You stay signed in on this device. Use the new password next time.</p></div>`}
 function principalCard(p){
   const r=withYearCfg(planYear(p),()=>compute(cfg,p.calc)),a=allInst(p),open=apPick[p.id+'_open'];
   return `<div class="panel pa-card" id="pa-${p.id}">
@@ -600,12 +628,12 @@ function viewApprove(){
     return `<h1>Approvals</h1><p class="sub">${wait.length?`${wait.length} request${wait.length===1?'':'s'} waiting for you. Check the agreement pack, choose your decision, sign and confirm.`:'You’re all caught up.'}</p>
     <div class="pa-me"><label class="f" style="max-width:320px;margin:0">Your name<input id="apName" value="${esc(principalName())}" placeholder="Principal’s name"></label></div>
     ${wait.length?wait.map(principalCard).join(''):`<div class="panel empty"><b>Nothing waiting for approval.</b><br>New requests appear here when the office sends them.</div>`}`}
-  const card=p=>{const sent=p.sentToPrincipal;
-    return `<div class="panel ap-card" style="--dot:var(--sun)"><div class="spread"><h3 style="margin:0">${esc(p.child.name||'Unnamed')}</h3><span class="small muted">Requested ${fmtD(p.requestDate)}${sent?' · sent to Principal '+fmtD(String(sent.at).slice(0,10))+(sent.by?' by '+esc(sent.by):''):''}</span></div>
-    ${apSummary(p)}
-    <div class="row" style="margin-top:12px;gap:8px"><button class="btn small" data-appdf="quote|${p.id}">Fee breakdown PDF</button><button class="btn small" data-appdf="pack|${p.id}">Agreement pack PDF</button><button class="btn small" data-open="${p.id}">Open record</button><button class="btn small primary" data-sendp="${p.id}">Send to Principal on WhatsApp</button></div>
-    <div class="small muted" style="margin-top:10px">Waiting for the Principal. She signs and approves in the app, and the record then moves to <b>Principal signed</b>.</div></div>`};
-  return `<h1>Principal approvals</h1><p class="sub">Records at “Breakdown ready” wait here for the Principal. Tap Send on WhatsApp and pick her chat (or any group).</p>
+  const card=p=>{const sent=p.sentToPrincipal,r=withYearCfg(planYear(p),()=>compute(cfg,p.calc)),a=allInst(p),open=apPick[p.id+'_open'];
+    return `<div class="panel pa-card" id="pa-${p.id}"><div class="pa-head"><div class="ctx-av">${esc((p.child.name||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join(''))}</div><div style="min-width:0"><div class="pa-name">${esc(p.child.name||'Unnamed')}</div><div class="small muted">${esc(p.calc.age)} · ${esc(progOf(cfg,p.calc.program).name)} · Parent: ${esc(p.parent.name||'')}</div></div><div class="pa-total"><span class="small muted">Year total</span><b>${rm(r.year)}</b><span class="small muted">${a.length} payment${a.length===1?'':'s'}</span></div></div>
+    <div class="pa-meta"><span class="chip warn">Waiting for Principal</span><span class="small muted">Requested ${fmtD(p.requestDate)}</span>${sent?`<span class="chip ok">✓ Sent ${fmtD(String(sent.at).slice(0,10))}${sent.by?' by '+esc(sent.by):''}</span>`:'<span class="chip">Not sent yet</span>'}</div>
+    <div class="row" style="gap:8px;margin-top:12px"><button class="btn small primary" data-sendp="${p.id}">${sent?'Send again on WhatsApp':'Send to Principal on WhatsApp'}</button><button class="btn small" data-appdf="pack|${p.id}">Agreement pack</button><button class="btn small" data-appdf="quote|${p.id}">Fee breakdown</button><button class="btn small" data-open="${p.id}">Open record</button><button class="btn small ghost" data-apdetail="${p.id}" aria-expanded="${!!open}">${open?'Hide details':'View details'}</button></div>
+    <div class="pa-detail" ${open?'':'hidden'}>${apSummary(p)}</div></div>`};
+  return `<h1>Principal approvals</h1><p class="sub">Records at “Breakdown ready” wait here. Send each one to the Principal on WhatsApp; she signs and approves in the app.</p>
   ${wait.length>1?`<div class="row" style="margin-bottom:12px"><a class="btn" href="${principalWA(wait)}" target="_blank" rel="noopener" data-sendall>Send all ${wait.length} to Principal on WhatsApp</a></div>`:''}
   ${wait.length?wait.map(card).join(''):`<div class="panel empty">Nothing waiting for approval.</div>`}
   ${done.length?`<div class="panel" style="--dot:var(--blue)"><h3>Recent decisions</h3><div class="tbl"><table><thead><tr><th>Date</th><th>Child</th><th>Decision</th><th>Remarks</th><th>Now</th></tr></thead><tbody>${done.map(p=>`<tr class="click" data-open="${p.id}"><td>${fmtD(p.principal.date)}</td><td><b>${esc(p.child.name||'')}</b></td><td><span class="chip ${p.principal.decision==='Not approved'?'red':p.principal.decision==='Approved'?'ok':'warn'}">${esc(p.principal.decision)}</span></td><td class="small">${esc(p.principal.remarks||'')}</td><td class="small">${esc(shownStatus(p))}</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
@@ -635,7 +663,7 @@ async function confirmApproval(id,btn){
 }
 
 /* ---------- navigation ---------- */
-const TABS_ADMIN=[['dash','Due Dates'],['plans','Instalment Records'],['approve','Approvals'],['reports','Reports'],['calc','Fee Calculator'],['forms','Forms'],['archive','Archive'],['settings','Settings']],TABS_PRINCIPAL=[['approve','Approvals']];
+const TABS_ADMIN=[['dash','Due Dates'],['plans','Instalment Records'],['approve','Approvals'],['reports','Reports'],['calc','Fee Calculator'],['forms','Forms'],['archive','Archive'],['settings','Settings']],TABS_PRINCIPAL=[['approve','Approvals'],['me','My settings']];
 let baseSnap='',baseDraft=null,baseSaved,editTyping=false,leaveArm=false;
 function snapD(d){const c=clone(d);delete c.history;delete c.updated;delete c.mode;return JSON.stringify(c)}
 function markBase(){baseDraft=draft;baseSaved=saved;baseSnap=snapD(draft);editTyping=false;leaveArm=false}
@@ -655,8 +683,8 @@ function render(){if(view==='edit')syncYearToDraft();
   renderNav();const app=$('#app');
   if(!ready&&storeOK){app.innerHTML='<div class="empty">Loading records…</div>';return}
   const banner='';
-  if(isPrincipal()&&view!=='approve')view='approve';
-  app.innerHTML=banner+({dash:viewDash,plans:viewPlans,approve:viewApprove,reports:viewReports,archive:viewArchive,calc:viewEditor,edit:viewEditor,forms:viewForms,settings:viewSettings}[view])();
+  if(isPrincipal()&&!['approve','me'].includes(view))view='approve';
+  app.innerHTML=banner+({dash:viewDash,plans:viewPlans,approve:viewApprove,me:viewMe,reports:viewReports,archive:viewArchive,calc:viewEditor,edit:viewEditor,forms:viewForms,settings:viewSettings}[view])();
   if(view==='calc'||view==='edit')renderResult();
 }
 
@@ -1088,14 +1116,18 @@ function coverage(c){
   const gaps=MON.filter((m,i)=>owner[i]<0);
   return `<div class="cov">${MON.map((m,i)=>`<div class="cm ${owner[i]>=0?'k'+(owner[i]%3):''}"><b>${m}</b><span>${owner[i]>=0?esc(c.terms[owner[i]].name):'Holiday'}</span></div>`).join('')}</div>${clash.length?`<div class="note-box" style="margin-top:8px">${clash.join(', ')} ${clash.length>1?'are':'is'} in more than one term. Each month should belong to one term only.</div>`:''}<p class="small muted" style="margin:8px 0 0">Not in any term: ${gaps.join(', ')||'none'}. Fees are not charged for these months.</p>`;
 }
+let setSec='fees',fiOpen=new Set();
+const SET_SECS=[['fees','Year & programmes','Terms, programmes, ages'],['items','Fee items','Amounts per age'],['disc','Discounts','Presets'],['words','Wording','PDF text & terms'],['school','School details','Name, contacts, links'],['data','Data & access','Backups, passwords, email']];
+const SET_MAP={'s-gen':'fees','s-terms':'fees','s-prog':'fees','s-items':'items','s-disc':'disc','s-words':'words','s-school':'school','s-backup':'data','s-access':'data'};
+function applySetSec(){const st=document.querySelector('.set-stack');if(!st)return;let cur='fees';[...st.children].forEach(el=>{if(el.id&&SET_MAP[el.id])cur=SET_MAP[el.id];el.hidden=cur!==setSec});document.querySelectorAll('[data-setsec]').forEach(b=>b.setAttribute('aria-selected',b.dataset.setsec===setSec))}
 function viewSettings(){
   const c=cfgDraft,sel=(path,val,opts)=>`<select data-c="${path}">${opts.map(([v,l])=>`<option value="${v}" ${String(val)===String(v)?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
   const monOpts=MON.map((m,i)=>[i+1,m]);
   const progCk=(it,ii)=>c.programs.map(p=>`<label class="row small" style="gap:4px;white-space:nowrap;font-weight:700"><input type="checkbox" data-ip="${ii}|${p.id}" ${(it.programs||[]).includes(p.id)?'checked':''}>${esc(p.code||p.id.toUpperCase())}</label>`).join('');
   const jump=[['s-gen','General'],['s-terms','Terms & coverage'],['s-prog','Programmes & initial payment'],['s-items','Fee items'],['s-disc','Discounts'],['s-words','Remarks & wording'],['s-school','School details'],['s-backup','Backups'],['s-access','Data & sharing']];
   return `${copyBanner()}<div class="spread"><div><h1>Settings · ${viewYear}</h1><p class="sub">Everything the calculator, records and PDFs use for the ${viewYear} school year. Each year keeps its own settings; choose the year at the top. Changes apply once you save.</p></div><div class="row"><button class="btn" data-cfgreset>Undo changes</button><button class="btn primary" data-cfgsave>Save settings</button></div></div>
-  <div class="row" style="margin-bottom:16px">${jump.map(([id,l])=>`<a class="chip" href="#${id}" data-jump="${id}" style="text-decoration:none;padding:6px 12px">${l}</a>`).join('')}</div>
-  <div class="stack">
+  <div class="set-tabs" role="tablist">${SET_SECS.map(([k,l,d])=>`<button role="tab" data-setsec="${k}" aria-selected="${setSec===k}"><b>${l}</b><span>${d}</span></button>`).join('')}</div>
+  ${setTimeout(applySetSec,0)&&''}<div class="stack set-stack">
   <div class="panel" id="s-gen" style="--dot:var(--navy)"><h3>General</h3><div class="fields">
     <label class="f">School year<input value="${viewYear}" disabled></label>
     <label class="f">Default due day of the month<input type="number" min="1" max="28" data-c="dueDay" value="${esc(c.dueDay)}"></label>
@@ -1117,7 +1149,7 @@ function viewSettings(){
   <h3 style="margin-top:20px;--dot:var(--red)">Age groups</h3><div class="row">${c.ages.map((a,i)=>`<span class="row" style="gap:4px"><input data-age="${i}" value="${esc(a)}" style="width:110px" aria-label="Age group ${i+1}"><button class="btn ghost danger small" data-delage="${i}" aria-label="Remove ${esc(a)}" ${c.ages.length<2?'disabled':''}>✕</button></span>`).join('')}<button class="btn small" data-addage>+ Add age group</button></div></div>
 
   <div class="panel" id="s-items" style="--dot:var(--red)"><h3>Fee items</h3>
-  <div class="fi-list">${c.items.map((it,ii)=>`<div class="fi">
+  <p class="small muted" style="margin:-4px 0 12px">Tap an item to edit it.</p><div class="fi-list">${c.items.map((it,ii)=>`<div class="fi ${fiOpen.has(ii)?'open':''}"><button class="fi-sum" data-fitog="${ii}" aria-expanded="${fiOpen.has(ii)}"><b>${esc(it.name||'New item')}</b><span class="fi-chg">${({once:'Once, on enrolment',term:'Every term',week:'Per week'})[it.freq]||''}${it.opt?' · optional':''}</span><span class="fi-amt">${c.ages.map(a=>`<i>${esc(a)}<em>${(+(it.amt||{})[a]||0).toLocaleString('en-MY')}</em></i>`).join('')}</span><span class="fi-chev">${fiOpen.has(ii)?'Done ▴':'Edit ▾'}</span></button>
     <div class="fi-top"><label class="f" style="flex:2 1 220px">Item<input data-c="items.${ii}.name" value="${esc(it.name)}"></label>
       <label class="f" style="flex:1 1 170px">Charged${sel('items.'+ii+'.freq',it.freq,[['once','Once, on enrolment'],['term','Every term'],['week','Per week']])}</label>
       <label class="f" style="flex:1 1 190px">Shown when${sel('items.'+ii+'.opt',it.opt||'',[['','Always'],['annual','Annual holiday care chosen'],['weekly','Weekly holiday care chosen']])}</label>
@@ -1202,7 +1234,7 @@ function accessPanel(){
   <div class="row" style="flex-wrap:nowrap"><input id="newPin" type="password" autocomplete="new-password" placeholder="New password (at least 4 characters)" style="flex:1;min-width:0;max-width:320px" aria-label="New password"><button class="btn" data-setpin>Change password</button></div>
   <h3 style="margin-top:18px">Approval email</h3><p class="small muted" style="margin:-6px 0 12px">When the Principal approves or declines, an email goes here and a 🔔 alert shows in the app.</p>
   <div class="row" style="flex-wrap:nowrap"><input id="notifyEmailIn" type="email" value="${esc(notifyEmail||'admin.tjc@dreamacademy.edu.my')}" style="flex:1;min-width:0;max-width:320px" aria-label="Approval notification email"><button class="btn" data-setnotify>Save</button></div>
-  <h3 style="margin-top:18px">Principal’s password</h3><p class="small muted" style="margin:-6px 0 12px">The Principal signs in with her own password and only sees Approvals and Reports. Default: <b>Principal2026</b>.</p>
+  <h3 style="margin-top:18px">Principal’s password</h3><p class="small muted" style="margin:-6px 0 12px">The Principal signs in with her own password and only sees Approvals and My settings. Default: <b>Principal2026</b>.</p>
   <div class="row" style="flex-wrap:nowrap"><input id="newPPin" type="password" autocomplete="new-password" placeholder="New Principal password" style="flex:1;min-width:0;max-width:320px" aria-label="New Principal password"><button class="btn" data-setppin>Change</button></div>
   <p class="small muted" style="margin:12px 0 0">Records live in the <b>TJC Instalments</b> Google Sheet${recordsSheet()?` (<a href="${esc(recordsSheet())}" target="_blank" rel="noopener">open it</a>)`:''}; uploaded forms and backups are in the <b>TJC Instalments</b> folder in Google Drive. Share that folder with admins who need to open forms.</p></div>`;
 }
@@ -1270,6 +1302,10 @@ document.addEventListener('click',async e=>{
   if(d.bellperm!==undefined){try{await Notification.requestPermission()}catch(e){}fillBell();return}
   if(d.bellopen){const p=plans.find(x=>x.id===d.bellopen);$('#bellP').hidden=true;if(p){upState='';draft=clone(p);saved=clone(p);view='edit';render();window.scrollTo(0,0)}return}
   if(d.setnotify!==undefined){const v=($('#notifyEmailIn').value||'').trim();try{const j=await api('setNotifyEmail',{email:v});notifyEmail=j.notifyEmail||v;flash('Notification email saved')}catch(e){if(e.code!=='wrong_pin')flash(e.code==='bad_email'?'Please enter a valid email address':'Could not save (update the Apps Script first)')}return}
+  if(d.setsec){setSec=d.setsec;applySetSec();window.scrollTo({top:0});return}
+  if(d.fitog!==undefined){const i=+d.fitog;fiOpen.has(i)?fiOpen.delete(i):fiOpen.add(i);const y=window.scrollY;render();window.scrollTo(0,y);return}
+  if(d.mename!==undefined){const v=($('#meName').value||'').trim();if(!v){flash('Type your name');return}try{localStorage.setItem('tjcPrincipal',v)}catch(e){}flash('Name saved');return}
+  if(d.mepin!==undefined){const v=($('#mePin').value||'').trim();if(v.length<4){flash('The password needs at least 4 characters');return}try{await api('changeMyPin',{newPin:v});pin=v;try{localStorage.setItem('tjcPin',v)}catch(e){}$('#mePin').value='';flash('Password changed')}catch(e){if(e.code!=='wrong_pin')flash(e.code==='same_as_other_password'?'Choose a different password':'Could not change the password (the Apps Script may need updating)')}return}
   if(d.appdf){const[k,id]=d.appdf.split('|');const p=plans.find(x=>x.id===id);if(p)await withYearCfg(planYear(p),()=>pdfFrom(docFor(k,p),docName(k,p),t));return}
   if(d.sendp){await sendToPrincipal(d.sendp);return}
   if(d.appick){const i=d.appick.indexOf('|'),id=d.appick.slice(0,i);apPick[id]=d.appick.slice(i+1);document.querySelectorAll(`[data-appick^="${id}|"]`).forEach(b=>b.classList.toggle('primary',b===t));const m=$('#apmsg-'+id);if(m){m.classList.remove('warn-t');m.textContent='Decision: '+apPick[id]+(apPick[id]==='Not approved'?'. Signature optional. Tap Confirm.':'. Sign below, then tap Confirm.')}return}
