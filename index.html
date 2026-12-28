@@ -100,6 +100,13 @@ details summary::marker{color:var(--muted)}
 .lo-p select{width:auto;padding:3px 8px;font-size:13px}
 .lo-adj{margin:4px 0 2px 28px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px}@media (max-width:520px){.lo-adj{grid-template-columns:minmax(0,1fr)}}
 [id^="grp-"],#reqPanel{scroll-margin-top:140px}
+.bar #ctx{box-sizing:border-box;min-width:0;flex:1 1 100%;order:5;display:flex;align-items:center;gap:12px;background:#fff;border:2px solid var(--navy);border-radius:16px;padding:8px 14px;box-shadow:0 4px 14px rgba(23,50,79,.08)}
+.bar #ctx[hidden]{display:none}.bar #nav{order:6}
+.ctx-state{font-weight:700;white-space:nowrap}.ctx-state.dirty{color:#b5651d}.ctx-state.ok{color:var(--ok,#2e7d4f)}.ctx-save.ghostish{opacity:.6}
+.ctx-av{flex:none;width:40px;height:40px;border-radius:50%;background:var(--navy);color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px}
+.ctx-main{flex:1;min-width:0}.ctx-k{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.ctx-n{font:800 19px/1.2 var(--f-display);color:var(--navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ctx-m{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:600px){.bar #ctx{flex-wrap:wrap;gap:8px 10px;padding:8px 10px}.ctx-main{flex:1 1 calc(100% - 56px)}.bar #ctx .chip{order:7}.bar #ctx .ctx-state{order:8;flex:1 1 auto}.bar #ctx [data-back]{order:9}.bar #ctx .ctx-save{order:10;margin-left:auto}.ctx-n{font-size:17px}}
 .nav-badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--red,#d23f37);color:#fff;font-size:11px;line-height:18px;text-align:center;margin-left:4px}
 .ap-card{margin-bottom:14px}.ap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 16px;margin-top:12px}.ap-l{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .ap-terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:12px}.ap-t{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;justify-content:space-between;gap:8px}.ap-t.tot{border-color:var(--navy);background:var(--navy);color:#fff}
@@ -190,6 +197,7 @@ ol.agree{padding-left:20px;margin:0}ol.agree li{margin-bottom:6px}
   <a class="btn small ghost" id="feeSheetBtn" target="_blank" rel="noopener" title="Open the fee structure Google Sheet" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/></svg>Fee sheet</a>
   <button class="btn small ghost" id="logout" hidden>Log out</button>
   <label class="yr">School year <select id="year" aria-label="School year"></select></label>
+  <div id="ctx" hidden></div>
   <nav id="nav" aria-label="Sections"></nav>
 </div></header>
 <main class="wrap" id="app"><div class="empty">Loading…</div></main>
@@ -439,7 +447,8 @@ async function boot(){
   setInterval(()=>{if(pin&&document.visibilityState==='visible'&&view!=='edit'&&view!=='settings'&&view!=='calc')refresh().catch(()=>{})},120000);
   document.addEventListener('visibilitychange',()=>{if(pin&&document.visibilityState==='visible'&&view!=='edit'&&view!=='settings'&&view!=='calc')refresh().catch(()=>{})});
 }
-function planYear(p){return +p.year||(p.calc&&p.calc.enrolDate?+p.calc.enrolDate.slice(0,4):2027)}
+function planYear(p){const e=p.calc&&p.calc.enrolDate?+String(p.calc.enrolDate).slice(0,4):0;return (e>=2020&&e<2100)?e:(+p.year||2027)}
+function syncYearToDraft(){if(!draft)return false;const y=planYear(draft);if(!draft.calc.enrolDate||y===viewYear)return false;viewYear=y;try{localStorage.setItem('tjcYear',String(y))}catch(e){}applyYear();renderNav();flash('Switched to the '+y+' school year to match the start date');return true}
 function yearPlans(){return plans.filter(p=>planYear(p)===viewYear)}
 function sourceYear(){const ys=Object.keys(configs).map(Number).sort((a,b)=>a-b);if(configs[viewYear])return viewYear;const prev=ys.filter(y=>y<viewYear);return prev.length?prev[prev.length-1]:(ys[0]||null)}
 function applyYear(){const src=sourceYear();cfg=mergeCfg(src?configs[src]:null);cfg.year=viewYear;cfg.copiedFrom=src&&src!==viewYear?src:(src?null:'default')}
@@ -478,7 +487,7 @@ async function savePlan(quiet){
   const prev=saved;const note=historyNote(prev,p);
   p.history=[...(p.history||[]),{at:new Date().toISOString(),what:note,by:adminName()||'Admin'}];
   p.updated=new Date().toISOString();
-  p.year=p.year||viewYear;const doc=clone(p);delete doc.mode;doc.year=p.year;
+  p.year=planYear(Object.assign({},p,{year:p.year||viewYear}));const doc=clone(p);delete doc.mode;doc.year=p.year;
   flash(quiet?'Updating…':'Saving… please wait',true);busy(true);
   try{const rq=p.requestId;delete doc.requestId;await api('savePlan',{plan:doc,requestId:rq||''});delete p.requestId;if(rq)requests=requests.filter(r=>r.id!==rq);const i=plans.findIndex(x=>x.id===doc.id);if(i>=0)plans[i]=clone(doc);else plans.push(clone(doc));saved=clone(doc);flash(quiet?'Marked paid':'Saved');busy(false);if(quiet)render();else rerenderEditor()}catch(e){busy(false);p.history.pop();if(e.code!=='wrong_pin')flash('Could not save: '+(e.message||e.code||'no connection'))}
 }
@@ -560,9 +569,22 @@ async function confirmApproval(id){
 
 /* ---------- navigation ---------- */
 const TABS_ADMIN=[['dash','Due Dates'],['plans','Instalment Records'],['approve','Approvals'],['reports','Reports'],['calc','Fee Calculator'],['forms','Forms'],['archive','Archive'],['settings','Settings']],TABS_PRINCIPAL=[['approve','Approvals'],['reports','Reports']];
-function renderNav(){renderYear();{const fb=$('#feeSheetBtn');if(fb){const u=(cfg.school.feeSheet||'').trim();fb.hidden=!u||!ready;if(u)fb.href=u}}{const rb=$('#recSheetBtn');if(rb){const u=recordsSheet();rb.hidden=!u||!ready||isPrincipal();if(u)rb.href=u}}const a=view==='edit'?'plans':view;const nw=waitingPlans().length;$('#nav').innerHTML=(isPrincipal()?TABS_PRINCIPAL:TABS_ADMIN).map(([k,l])=>`<button data-go="${k}" aria-current="${a===k}">${l}${k==='approve'&&nw?` <span class="nav-badge">${nw}</span>`:''}</button>`).join('')}
+let baseSnap='',baseDraft=null,baseSaved,editTyping=false,leaveArm=false;
+function snapD(d){const c=clone(d);delete c.history;delete c.updated;delete c.mode;return JSON.stringify(c)}
+function markBase(){baseDraft=draft;baseSaved=saved;baseSnap=snapD(draft);editTyping=false;leaveArm=false}
+function isDirty(){if(!draft||draft.mode==='calc')return false;if(draft!==baseDraft)return false;return editTyping||snapD(draft)!==baseSnap}
+function renderCtx(){const el=$('#ctx');if(!el)return;const on=view==='edit'&&draft&&ready;el.hidden=!on;document.body.classList.toggle('in-rec',!!on);if(!on){el.innerHTML='';return}
+  const c=draft.child||{},nm=(c.name||'').trim(),st=draft.id?shownStatus(Object.assign({},draft,{status:(saved||draft).status})):'New';
+  const chipC={Active:'ok',Completed:'blue',Declined:'red',Withdrawn:'red',Requested:'warn','Breakdown ready':'warn','Principal signed':'blue',New:'red'};
+  const ini=(nm||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join('')||'?';
+  if(!el.querySelector('[data-back]'))el.innerHTML=`<button class="btn small" data-back>← All records</button><div class="ctx-av" aria-hidden="true"></div><div class="ctx-main"><div class="ctx-k"></div><div class="ctx-n"></div><div class="ctx-m"></div></div><span class="chip"></span><span class="ctx-state small"></span><button class="btn primary small ctx-save" data-save>Save</button>`;
+  const q=x=>el.querySelector(x);q('.ctx-av').textContent=ini;q('.ctx-k').textContent=draft.id?'Viewing record':'New instalment request';q('.ctx-n').textContent=nm||'Child’s name not filled in yet';
+  q('.ctx-m').textContent=[draft.calc.age,progOf(cfg,draft.calc.program).name,draft.parent&&draft.parent.name?'Parent: '+draft.parent.name:''].filter(Boolean).join(' · ');
+  const ch=q('.chip');ch.className='chip '+(chipC[st]||'');ch.textContent=st;
+  const dirty=!draft.id||isDirty(),stt=q('.ctx-state'),sv=q('.ctx-save');stt.textContent=!draft.id?'Not saved yet':dirty?'● Unsaved changes':'✓ All changes saved';stt.className='ctx-state small '+(dirty?'dirty':'ok');sv.textContent=draft.id?'Save changes':'Save record';sv.classList.toggle('ghostish',!dirty)}
+function renderNav(){renderYear();renderCtx();{const fb=$('#feeSheetBtn');if(fb){const u=(cfg.school.feeSheet||'').trim();fb.hidden=!u||!ready;if(u)fb.href=u}}{const rb=$('#recSheetBtn');if(rb){const u=recordsSheet();rb.hidden=!u||!ready||isPrincipal();if(u)rb.href=u}}const a=view==='edit'?'plans':view;const nw=waitingPlans().length;$('#nav').innerHTML=(isPrincipal()?TABS_PRINCIPAL:TABS_ADMIN).map(([k,l])=>`<button data-go="${k}" aria-current="${a===k}">${l}${k==='approve'&&nw?` <span class="nav-badge">${nw}</span>`:''}</button>`).join('')}
 function go(v){view=v;if(v==='archive'&&!archiveCache)loadArchive();if(v==='settings')loadBackups();if(v==='calc'){draft=blankPlan();draft.mode='calc';saved=null}if(v==='edit')view='plans';if(v==='settings')cfgDraft=clone(cfg);render();window.scrollTo(0,0)}
-function render(){
+function render(){if(view==='edit')syncYearToDraft();
   renderNav();const app=$('#app');
   if(!ready&&storeOK){app.innerHTML='<div class="empty">Loading records…</div>';return}
   const banner='';
@@ -679,6 +701,7 @@ function viewEditor(){
 function renderResult(){
   const el=$('#result');if(!el)return;
   const res=compute(cfg,draft.calc);syncInst(cfg,draft,res);
+  if(draft!==baseDraft||saved!==baseSaved)markBase();setTimeout(renderCtx,0);
   const isPlan=draft.mode!=='calc';
   if(res.first<0){el.innerHTML='<div class="panel empty">The start date falls outside the '+cfg.year+' school months (January to November).</div>';return}
   const all=allInst(draft);
@@ -1150,7 +1173,7 @@ async function handleUpload(file){
 
 /* ---------- events ---------- */
 function rerenderSettings(){const y=window.scrollY;$('#app').innerHTML=viewSettings();window.scrollTo(0,y)}
-function rerenderEditor(){const y=window.scrollY;$('#app').innerHTML=viewEditor();renderResult();window.scrollTo(0,y)}
+function rerenderEditor(){syncYearToDraft();const y=window.scrollY;$('#app').innerHTML=viewEditor();renderResult();renderCtx();window.scrollTo(0,y)}
 document.addEventListener('click',async e=>{
   const t=e.target.closest('button,a,tr[data-open],tr[data-archopen]');if(!t)return;const d=t.dataset;
   if(d.go){go(d.go);return}
@@ -1167,7 +1190,7 @@ document.addEventListener('click',async e=>{
   if(d.open&&isPrincipal())return;
   if(d.open&&!e.target.closest('[data-paid1]')){e.preventDefault();const p=plans.find(x=>x.id===d.open);if(p){upState='';draft=clone(p);saved=clone(p);view='edit';render();window.scrollTo(0,0)}return}
   if(d.new!==undefined){upState='';draft=blankPlan();saved=null;view='edit';render();window.scrollTo(0,0);return}
-  if(d.back!==undefined){view='plans';render();return}
+  if(d.back!==undefined){if(isDirty()&&!leaveArm){leaveArm=true;flash('You have unsaved changes. Tap Save changes, or tap ← All records again to leave without saving.');return}leaveArm=false;view='plans';render();return}
   if(d.filter){planFilter=d.filter;render();return}
   if(d.recview){recView=d.recview;render();return}
   if(d.paid1){e.stopPropagation();const[id,ti,k]=d.paid1.split('|');t.disabled=true;await quickPaid(id,ti,+k);return}
@@ -1219,6 +1242,7 @@ document.addEventListener('click',async e=>{
   if(d.deldp){cfgDraft.discounts.splice(+d.deldp,1);rerenderSettings();return}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='apiIn'||e.target.id==='pinIn'))doLogin()});
+document.addEventListener('input',e=>{const b=e.target.dataset&&e.target.dataset.b;if(view==='edit'&&draft&&(b==='child.name'||b==='parent.name')){set(draft,b,e.target.value)}if(view==='edit'&&draft&&e.target.closest&&e.target.closest('#app')){editTyping=true;leaveArm=false;renderCtx()}});
 document.addEventListener('change',e=>{
   const el=e.target,d=el.dataset;
   if(el.id==='subFrom'||el.id==='subTo'){if(el.id==='subFrom')subFrom=el.value||'0001-01-01';else subTo=el.value||'9999-12-31';if(subFrom>subTo){const x=subFrom;subFrom=subTo;subTo=x}render();return}
@@ -1226,7 +1250,7 @@ document.addEventListener('change',e=>{
   if(el.id==='subSort'){subSort=el.value;render();return}
   if(el.id==='adminName'){try{localStorage.setItem('tjcAdmin',el.value.trim())}catch(e){window.__admin=el.value.trim()}return}
   if(el.id==='formFile'){handleUpload(el.files&&el.files[0]);return}
-  if(d.b){let v=el.value;if(el.type==='number')v=v===''?'':+v;set(draft,d.b,v);
+  if(d.b){let v=el.value;if(el.type==='number')v=v===''?'':+v;set(draft,d.b,v);if(/^(child\.name|parent\.name)$/.test(d.b))renderCtx();
     if(d.b==='calc.enrolDate'||d.b==='calc.startHalf')draft.inst={};
     if(d.b==='calc.student')draft.child.newStudent=v;if(d.b==='child.newStudent')draft.calc.student=v;
     if(['calc.program','calc.holiday','calc.age','calc.enrolDate','status','calc.deposit','calc.student','child.newStudent'].includes(d.b))rerenderEditor();else renderResult();return}
