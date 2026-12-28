@@ -450,7 +450,7 @@ async function doLogin(){
 async function refresh(first){
   const j=await api('load');
   configs={};for(const[y,c]of Object.entries(j.configs||{}))configs[+y]=c;
-  plans=j.plans||[];requests=j.requests||[];lastBackup=j.lastBackup||'';LIVE_FROM_SRV=j.liveFrom||0;role=j.role==='principal'?'principal':'admin';sheetUrl=j.sheetUrl||'';notifyEmail=j.notifyEmail||'';document.body.classList.toggle('principal',isPrincipal());if(first&&isPrincipal())view='approve';if(first&&!isPrincipal())startPoll();if(first&&location.hash==='#approve')view='approve';
+  plans=j.plans||[];requests=j.requests||[];lastBackup=j.lastBackup||'';LIVE_FROM_SRV=j.liveFrom||0;role=j.role==='principal'?'principal':'admin';sheetUrl=j.sheetUrl||'';notifyEmail=j.notifyEmail||'';document.body.classList.toggle('principal',isPrincipal());if(first&&isPrincipal())view='approve';if(first&&!isPrincipal()){startPoll();let t=0;try{t=+localStorage.getItem('tjcOvAt')||0}catch(e){}if(Date.now()-t>30*60000)syncOverview(4000)}if(first&&location.hash==='#approve')view='approve';
   cfgReady=plansReady=ready=true;applyYear();
   $('#year').parentElement.hidden=false;$('#logout').hidden=false;
   if(first||(view!=='edit'&&view!=='settings'&&view!=='calc'))render();else renderNav();
@@ -505,7 +505,7 @@ async function savePlan(quiet){
   p.updated=new Date().toISOString();
   p.year=planYear(Object.assign({},p,{year:p.year||viewYear}));const doc=clone(p);delete doc.mode;doc.year=p.year;
   flash(quiet?'Updating…':'Saving… please wait',true);busy(true);
-  try{const rq=p.requestId;delete doc.requestId;await api('savePlan',{plan:doc,requestId:rq||''});delete p.requestId;if(rq)requests=requests.filter(r=>r.id!==rq);const i=plans.findIndex(x=>x.id===doc.id);if(i>=0)plans[i]=clone(doc);else plans.push(clone(doc));saved=clone(doc);flash(quiet?'Marked paid':'Saved');busy(false);if(quiet)render();else rerenderEditor()}catch(e){busy(false);p.history.pop();if(e.code!=='wrong_pin')flash('Could not save: '+(e.message||e.code||'no connection'))}
+  try{const rq=p.requestId;delete doc.requestId;await api('savePlan',{plan:doc,requestId:rq||''});delete p.requestId;if(rq)requests=requests.filter(r=>r.id!==rq);const i=plans.findIndex(x=>x.id===doc.id);if(i>=0)plans[i]=clone(doc);else plans.push(clone(doc));saved=clone(doc);flash(quiet?'Marked paid':'Saved');busy(false);syncOverview();if(quiet)render();else rerenderEditor()}catch(e){busy(false);p.history.pop();if(e.code!=='wrong_pin')flash('Could not save: '+(e.message||e.code||'no connection'))}
 }
 async function saveCfg(c){
   const d=clone(c);d.year=viewYear;delete d.copiedFrom;configs[viewYear]=d;applyYear();
@@ -514,6 +514,18 @@ async function saveCfg(c){
 }
 async function quickPaid(id,ti,k){const p=plans.find(x=>x.id===id);if(!p)return;draft=clone(p);saved=clone(p);draft.inst[ti].paid=draft.inst[ti].paid||[];draft.inst[ti].paid[k]=true;await savePlan(true)}
 
+/* ---------- Overview tab in the Google Sheet (readable copy of every record) ---------- */
+let ovTimer=null;
+function overviewRows(){
+  const today=todayISO();
+  const recs=plans.map(p=>withYearCfg(planYear(p),()=>{const r=compute(cfg,p.calc);syncInst(cfg,p,r);const a=allInst(p),paid=a.filter(i=>i.paid),un=a.filter(i=>!i.paid),nx=un[0],pr=p.principal||{};
+    const out=r2(un.reduce((t,i)=>t+(+i.amt||0),0));
+    return [p.child.name||'',p.calc.age||'',progOf(cfg,p.calc.program).name,p.parent.name||'',p.parent.phone?"'"+p.parent.phone:'',shownStatus(p),subDay(p.requestDate||(p.history&&p.history[0]&&p.history[0].at)),p.calc.enrolDate||'',r.year,a.length,paid.length,out,nx?nx.due:'',nx?nx.amt:'',pr.decision?pr.decision+(pr.name?' – '+pr.name:'')+(pr.date?' ('+pr.date+')':''):'',subDay(p.updated),p.id]}));
+  const reqs=requests.map(q=>{const d=q.data||{};return [d.cName||'',d.age||'',(cfg.programs[+d.prog]||{}).name||'',d.pName||'',d.pPhone?"'"+d.pPhone:'','New from parents',subDay(q.submittedAt),d.cStart||'','','','','','','','',subDay(q.submittedAt),q.id]});
+  const order={'New from parents':0,'Requested':1,'Breakdown ready':2,'Principal signed':3,'Active':4,'Completed':5,'Ended':6,'Declined':7,'Withdrawn':8};
+  return [...reqs,...recs].sort((a,b)=>(order[a[5]]??9)-(order[b[5]]??9)||String(b[6]).localeCompare(String(a[6])));
+}
+function syncOverview(delay){if(isPrincipal())return;clearTimeout(ovTimer);ovTimer=setTimeout(async()=>{if(!ready||isPrincipal())return;try{await api('overview',{rows:overviewRows()});try{localStorage.setItem('tjcOvAt',String(Date.now()))}catch(e){}}catch(e){}},delay==null?2500:delay)}
 /* ---------- Notifications for the office ---------- */
 function seenAt(){try{let v=localStorage.getItem('tjcSeenDec');if(!v){v=new Date().toISOString();localStorage.setItem('tjcSeenDec',v)}return v}catch(e){return ''}}
 function decisionsAll(){return plans.filter(p=>p.principal&&p.principal.at&&p.principal.decision).sort((a,b)=>a.principal.at<b.principal.at?1:-1)}
@@ -539,7 +551,7 @@ function principalWA(list){
   const who=(cfg.school.principal||'').trim();
   const items=list.map((p,i)=>withYearCfg(planYear(p),()=>{const r=compute(cfg,p.calc),a=allInst(p);
     return `${list.length>1?(i+1)+'.':'▸'} *${p.child.name||'Unnamed'}* (${p.calc.age})\n     ${progOf(cfg,p.calc.program).name}\n     ${rm(r.year)} · ${a.length} payment${a.length===1?'':'s'}`})).join('\n\n');
-  const msg=`✉ *TJC Instalment Approval*\n\nHi${who?' '+who:''},\n${list.length===1?'1 request is':list.length+' requests are'} ready for your approval:\n\n${items}\n\n✍ Printed ${list.length===1?'copy is':'copies are'} on your desk. After signing, tap *Approve* here:\n${approvalLink()}`;
+  const msg=`✉ *TJC Instalment Approval*\n\nHi${who?' '+who:''},\n${list.length===1?'1 request is':list.length+' requests are'} ready for your approval:\n\n${items}\n\n✍ Please review the agreement pack and sign in the app:\n${approvalLink()}`;
   return 'https://api.whatsapp.com/send?text='+encodeURIComponent(msg);
 }
 function apSummary(p){
@@ -1277,7 +1289,7 @@ document.addEventListener('click',async e=>{
   if(d.subxl!==undefined){await downloadSubsExcel(t);return}
   if(d.rep){await makeReport(d.rep,t);return}
   if(d.save!==undefined){await savePlan();return}
-  if(d.del!==undefined){if(t.dataset.confirm){try{await api('deletePlan',{id:draft.id})}catch(err){if(err.code==='wrong_pin')return}plans=plans.filter(x=>x.id!==draft.id);flash('Record deleted');view='plans';render()}else{t.dataset.confirm='1';t.textContent='Tap again to delete';setTimeout(()=>{if(t.isConnected){t.dataset.confirm='';t.textContent='Delete record'}},3000)}return}
+  if(d.del!==undefined){if(t.dataset.confirm){try{await api('deletePlan',{id:draft.id})}catch(err){if(err.code==='wrong_pin')return}plans=plans.filter(x=>x.id!==draft.id);syncOverview();flash('Record deleted');view='plans';render()}else{t.dataset.confirm='1';t.textContent='Tap again to delete';setTimeout(()=>{if(t.isConnected){t.dataset.confirm='';t.textContent='Delete record'}},3000)}return}
   if(d.pdf&&d.blank===undefined&&['agree','quote','statement','pack'].includes(d.pdf)&&needDisc())return;
   if(d.pdf){await makePDF(d.pdf,d.blank!==undefined?null:clone(draft),t);return}
   if(d.html){await makeHTML(d.html,d.blank!==undefined?null:clone(draft));return}
@@ -1295,7 +1307,7 @@ document.addEventListener('click',async e=>{
   if(d.xdel){const[ti,xi]=d.xdel.split('|');draft.calc.extra[ti].splice(+xi,1);renderResult();return}
   if(d.adj){adjOpen.add(d.adj);rerenderEditor();return}
   if(d.import){t.disabled=true;await importRequest(d.import);return}
-  if(d.dismiss){if(dismissArm===d.dismiss){try{await api('dismissRequest',{id:d.dismiss});requests=requests.filter(r=>r.id!==d.dismiss);flash('Request dismissed')}catch(e){}dismissArm=null;render()}else{dismissArm=d.dismiss;render();setTimeout(()=>{if(dismissArm===d.dismiss){dismissArm=null;if(view==='plans')render()}},4000)}return}
+  if(d.dismiss){if(dismissArm===d.dismiss){try{await api('dismissRequest',{id:d.dismiss});syncOverview();requests=requests.filter(r=>r.id!==d.dismiss);flash('Request dismissed')}catch(e){}dismissArm=null;render()}else{dismissArm=d.dismiss;render();setTimeout(()=>{if(dismissArm===d.dismiss){dismissArm=null;if(view==='plans')render()}},4000)}return}
   if(d.setpin!==undefined){const v=($('#newPin').value||'').trim();if(v.length<4){flash('The password needs at least 4 characters');return}try{await api('changePin',{newPin:v});pin=v;try{localStorage.setItem('tjcPin',v)}catch(e){}$('#newPin').value='';flash('Password changed. Tell the other admins the new password.')}catch(e){if(e.code!=='wrong_pin')flash('Could not change the password')}return}
   if(d.copylink!==undefined){const v=parentLink();try{await navigator.clipboard.writeText(v);flash('Link copied')}catch(err){const i=$('#parentLinkBox');if(i){i.select();try{document.execCommand('copy');flash('Link copied')}catch(e2){flash('Select the link and copy it')}}}return}
   if(d.wa!==undefined){window.open('https://api.whatsapp.com/send?text='+encodeURIComponent(shareText()),'_blank','noopener');return}
